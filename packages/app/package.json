@@ -80,12 +80,12 @@
   },
   "devDependencies": {
     "@electron/fuses": "2.1.3",
-    "@types/node": "22.20.8",
+    "@types/node": "26.6.12",
     "@types/ws": "8.18.2",
     "electron": "45.8.2",
     "electron-builder": "26.18.0",
     "esbuild": "0.28.2",
-    "typescript": "5.9.3"
+    "typescript": "7.0.2"
   },
   "dependencies": {
     "@stray/protocol": "0.1.0",
