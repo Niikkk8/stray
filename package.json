@@ -1,0 +1,52 @@
+{
+  "name": "stray",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Stray: a small pixel cat that lives on your desktop and visits your friends. A monorepo of the app, its protocol, a reference relay and the art.",
+  "license": "MIT",
+  "author": "Niket Shah",
+  "homepage": "https://github.com/Niikkk8/stray#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Niikkk8/stray.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Niikkk8/stray/issues"
+  },
+  "workspaces": [
+    "packages/art",
+    "packages/protocol",
+    "packages/relay",
+    "packages/app"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "npm run build -w @stray/art && npm run build -w @stray/protocol && npm run build -w @stray/relay && npm run build -w @stray/app",
+    "typecheck": "npm run build -w @stray/protocol && npm run build -w @stray/relay && npm run typecheck -w @stray/app",
+    "test": "node --test \"scripts/*.test.mjs\" && npm run test -w @stray/art && npm run test -w @stray/protocol && npm run test -w @stray/relay && npm run test -w @stray/app",
+    "start:app": "npm run build -w @stray/protocol && npm run build -w @stray/relay && npm run start -w @stray/app",
+    "start:relay": "npm run start -w @stray/relay",
+    "bots": "npm run bots -w @stray/relay",
+    "attack": "npm run attack -w @stray/relay",
+    "sync-art": "npm run build -w @stray/art && npm run sync-art -w @stray/app",
+    "preview:art": "npm run preview -w @stray/art",
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "check:licenses": "node scripts/licenses.mjs",
+    "audit:prod": "npm audit --omit=dev",
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check": "npm run lint && npm run format:check && npm run typecheck && npm test",
+    "dist": "npm run build -w @stray/art -w @stray/protocol -w @stray/relay && npm run dist -w @stray/app",
+    "release:check": "node scripts/release.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.17.0",
+    "globals": "17.15.0",
+    "prettier": "3.10.3",
+    "typescript-eslint": "8.76.0"
+  }
+}
