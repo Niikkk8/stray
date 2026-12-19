@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
+    />
+    <title>Add a friend</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body class="invite">
+    <main role="alertdialog" aria-labelledby="q" aria-describedby="note">
+      <h2 id="q" tabindex="-1"></h2>
+      <p class="hint" id="note"></p>
+      <p id="result" role="status"></p>
+      <div class="row end">
+        <button type="button" id="no">Cancel</button>
+        <button type="button" id="yes" class="accent">Add</button>
+      </div>
+    </main>
+    <script src="../dist/invite.js"></script>
+  </body>
+</html>

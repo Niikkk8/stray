@@ -1,0 +1,95 @@
+{
+  "name": "@stray/app",
+  "productName": "Stray",
+  "version": "0.1.0",
+  "description": "A small pixel cat that lives on your desktop and visits your friends.",
+  "main": "dist/main.js",
+  "license": "MIT",
+  "author": "Niket Shah",
+  "private": true,
+  "scripts": {
+    "prebuild": "node scripts/sync-art.mjs",
+    "build": "node scripts/build.mjs && tsc --noEmit -p tsconfig.json",
+    "pretest": "node scripts/sync-art.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node scripts/build.mjs --tests && node --test \"build-test/test/*.test.js\"",
+    "start": "npm run build && electron .",
+    "capture": "npm run build && electron . --capture",
+    "selftest": "npm run build && electron . --selftest",
+    "sync-art": "node scripts/sync-art.mjs",
+    "dist": "npm run build && node scripts/icon.mjs && electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "io.github.niikkk8.stray",
+    "productName": "Stray",
+    "copyright": "Copyright (c) 2026 Niket Shah",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "static/**",
+      "assets/**",
+      "package.json",
+      "!**/*.map",
+      "!node_modules/**/*"
+    ],
+    "extraFiles": [
+      {
+        "from": "../../LICENSE",
+        "to": "LICENSE"
+      },
+      {
+        "from": "../../NOTICE",
+        "to": "NOTICE"
+      }
+    ],
+    "asar": true,
+    "afterPack": "scripts/afterPack.cjs",
+    "protocols": [
+      {
+        "name": "Stray invite link",
+        "schemes": [
+          "stray"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "zip"
+      ],
+      "icon": "build/icon.ico",
+      "artifactName": "Stray-${version}-portable.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Stray",
+      "include": "installer/uninstall.nsh",
+      "artifactName": "Stray-Setup-${version}.exe"
+    },
+    "asarUnpack": [
+      "static/win32-check.ps1"
+    ]
+  },
+  "devDependencies": {
+    "@electron/fuses": "2.1.3",
+    "@types/node": "22.20.8",
+    "@types/ws": "8.18.2",
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "@stray/protocol": "0.1.0",
+    "@stray/relay": "0.1.0",
+    "ws": "8.23.4"
+  }
+}

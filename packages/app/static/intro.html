@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
+    />
+    <title>Welcome</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body class="intro">
+    <header>
+      <img class="face" src="../assets/fx/ui-tray-32@3x.png" alt="" />
+      <h1 id="appName">Welcome to Stray</h1>
+      <span class="ver" id="stepLabel" role="status"></span>
+    </header>
+    <ol class="steps" aria-hidden="true">
+      <li></li>
+      <li></li>
+      <li></li>
+    </ol>
+    <main>
+      <section id="step1" class="step" aria-labelledby="h1">
+        <h2 id="h1" tabindex="-1">Meet your cat</h2>
+        <p class="lead">
+          Stray is a small pixel cat that lives along the bottom of your screen. Add your friends, and your cats can
+          visit each other.
+        </p>
+        <div class="privacy">
+          <b>Nothing from your screen ever leaves your computer. Only fixed cat and item ids are sent.</b>
+        </div>
+        <ul class="points">
+          <li>It walks, naps and watches your pointer. Click it and it swipes.</li>
+          <li>When a friend's cat visits, it may knock something over and take one item home.</li>
+          <li>Click a visiting cat to shoo it away. Right-click yours for a menu.</li>
+        </ul>
+        <p class="hint">No accounts, no tracking. You can change everything later in Settings.</p>
+      </section>
+      <section id="step2" class="step" aria-labelledby="h2" hidden>
+        <h2 id="h2" tabindex="-1">Make your cat</h2>
+        <div id="customiseRoot"></div>
+      </section>
+      <section id="step3" class="step" aria-labelledby="h3" hidden>
+        <h2 id="h3" tabindex="-1">Friends</h2>
+        <span class="lbl">Your friend code</span>
+        <div class="row code">
+          <output id="myCode" aria-label="Your friend code"></output>
+          <button type="button" id="copy">Copy code</button>
+          <button type="button" id="copyLink" class="accent">Copy invite link</button>
+        </div>
+        <p class="hint" id="copyMsg" role="status">Send the code or the link to a friend so they can add you.</p>
+        <label class="lbl" for="addCode">Add a friend (optional)</label>
+        <form class="row" id="addForm">
+          <input id="addCode" placeholder="otter-comet-42" spellcheck="false" autocomplete="off" />
+          <button type="submit">Add</button>
+        </form>
+        <p class="hint" id="addMsg" role="status"></p>
+        <label class="check"
+          ><input type="checkbox" id="login" /> <span>Start Stray when I sign in to Windows</span></label
+        >
+      </section>
+    </main>
+    <footer>
+      <button type="button" id="back" hidden>Back</button>
+      <button type="button" id="next" class="accent">Next</button>
+    </footer>
+    <script src="../dist/intro.js"></script>
+  </body>
+</html>

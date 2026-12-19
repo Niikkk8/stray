@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'none'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
+    />
+    <title>Settings</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body>
+    <header>
+      <img class="face" src="../assets/fx/ui-tray-32@3x.png" alt="" />
+      <h1 id="appName">Stray</h1>
+      <span class="ver" id="ver"></span>
+    </header>
+    <nav role="tablist" aria-label="Settings sections">
+      <button role="tab" id="tab-cat" aria-controls="cat" data-tab="cat" aria-selected="true">Your cat</button>
+      <button role="tab" id="tab-friends" aria-controls="friends" data-tab="friends">Friends</button>
+      <button role="tab" id="tab-preferences" aria-controls="preferences" data-tab="preferences">Preferences</button>
+      <button role="tab" id="tab-about" aria-controls="about" data-tab="about">About</button>
+    </nav>
+    <main>
+      <section id="cat" class="tab" role="tabpanel" aria-labelledby="tab-cat">
+        <div id="customiseRoot"></div>
+      </section>
+
+      <section id="friends" class="tab" role="tabpanel" aria-labelledby="tab-friends" hidden>
+        <div class="connection" id="connection" data-kind="local">
+          <span class="dot" id="connDot" aria-hidden="true"></span>
+          <div>
+            <b id="connTitle"></b>
+            <p class="hint" id="connDetail"></p>
+          </div>
+          <button type="button" id="retry" hidden>Try again</button>
+        </div>
+        <h2>Your friend code</h2>
+        <div class="row code">
+          <output id="myCode" aria-label="Your friend code"></output>
+          <button type="button" id="copy">Copy code</button>
+          <button type="button" id="copyLink" class="accent">Copy invite link</button>
+        </div>
+        <p class="hint">
+          Give the code or the link to a friend. Their cat can then visit your screen, and yours theirs.
+        </p>
+        <h2>Add a friend</h2>
+        <form class="row" id="addForm">
+          <input
+            id="addCode"
+            placeholder="otter-comet-42"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label="Friend code to add"
+          />
+          <button type="submit">Add</button>
+        </form>
+        <p class="hint" id="addMsg" role="status"></p>
+        <h2>Your friends</h2>
+        <ul id="friendList"></ul>
+        <h2>Brought home</h2>
+        <div id="loot" class="loot"></div>
+        <details class="advanced">
+          <summary>Advanced: where friends come from</summary>
+          <p class="hint" id="netNote"></p>
+          <div class="seg" id="sources" role="group" aria-label="Friends source">
+            <button type="button" data-src="simulator">Pretend friends</button
+            ><button type="button" data-src="relay">Friends server</button>
+          </div>
+          <div id="relayBox" hidden>
+            <form class="row" id="relayForm">
+              <input
+                id="relayAddr"
+                spellcheck="false"
+                autocomplete="off"
+                aria-label="Friends server address (host:port)"
+                placeholder="127.0.0.1:8787"
+              />
+              <button type="submit">Connect</button>
+            </form>
+            <p class="hint" id="relayMsg" role="status"></p>
+          </div>
+          <div class="row" id="simRow">
+            <button type="button" id="simulate" class="accent">Simulate a visit to you</button>
+          </div>
+        </details>
+      </section>
+
+      <section id="preferences" class="tab" role="tabpanel" aria-labelledby="tab-preferences" hidden>
+        <h2>How your cat behaves</h2>
+        <div class="opt">
+          <div>
+            <b id="l-wander">Wander</b>
+            <p class="hint">Walks along the bottom of the screen now and then.</p>
+          </div>
+          <button type="button" class="toggle" data-key="wander" aria-labelledby="l-wander"></button>
+        </div>
+        <div class="opt">
+          <div>
+            <b id="l-mouse">React to the mouse</b>
+            <p class="hint">Looks at the pointer when it comes close, and swipes when you click it.</p>
+          </div>
+          <button type="button" class="toggle" data-key="mouseReact" aria-labelledby="l-mouse"></button>
+        </div>
+        <div class="opt">
+          <div>
+            <label for="sleep"><b>Falls asleep after</b></label>
+            <p class="hint">Time without the pointer coming near.</p>
+          </div>
+          <select id="sleep">
+            <option value="30">30 seconds</option>
+            <option value="60">1 minute</option>
+            <option value="90">90 seconds</option>
+            <option value="180">3 minutes</option>
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+            <option value="1800">30 minutes</option>
+          </select>
+        </div>
+        <h2>Visits</h2>
+        <div class="opt">
+          <div>
+            <b id="l-auto">Visits by themselves</b>
+            <p class="hint">Friends drop in, and your cat goes on trips, every few minutes.</p>
+          </div>
+          <button type="button" class="toggle" data-key="autoVisits" aria-labelledby="l-auto"></button>
+        </div>
+        <div class="opt">
+          <div>
+            <b id="l-dnd">Do not disturb</b>
+            <p class="hint">Refuses every visit and stops trips until you switch it off. Also in the tray menu.</p>
+          </div>
+          <button type="button" class="toggle" data-key="doNotDisturb" aria-labelledby="l-dnd"></button>
+        </div>
+        <div class="opt">
+          <div>
+            <b id="l-quiet">Quiet hours</b>
+            <p class="hint">The same as Do not disturb, every day between two times.</p>
+          </div>
+          <button type="button" class="toggle" data-key="quietEnabled" aria-labelledby="l-quiet"></button>
+        </div>
+        <div class="quiet" id="quietBox">
+          <div class="qrow">
+            <label for="quietStart">From</label><input type="time" id="quietStart" required /><label for="quietEnd"
+              >to</label
+            ><input type="time" id="quietEnd" required />
+          </div>
+          <div class="qrow">
+            <label for="quietMode">During quiet hours the cat</label
+            ><select id="quietMode">
+              <option value="sleep">sleeps</option>
+              <option value="hide">hides</option>
+            </select>
+          </div>
+        </div>
+        <div class="opt">
+          <div>
+            <b>Friends only</b>
+            <p class="hint">
+              Only friends you accepted can visit. This is always on. Each friend has their own Visits switch in
+              Friends.
+            </p>
+          </div>
+          <span class="fixed">Always on</span>
+        </div>
+        <h2>Startup</h2>
+        <div class="opt">
+          <div>
+            <b id="l-login">Start with Windows</b>
+            <p class="hint" id="loginHint">Opens quietly in the tray when you sign in.</p>
+          </div>
+          <button type="button" class="toggle" data-key="startWithWindows" aria-labelledby="l-login"></button>
+        </div>
+      </section>
+
+      <section id="about" class="tab" role="tabpanel" aria-labelledby="tab-about" hidden>
+        <div class="privacy">
+          <b>Nothing leaves your screen.</b>
+          <p id="privacy"></p>
+        </div>
+        <dl>
+          <dt>Version</dt>
+          <dd id="aboutVer"></dd>
+          <dt>Licence</dt>
+          <dd id="licence"></dd>
+          <dt>Your files</dt>
+          <dd id="dataDir" class="mono"></dd>
+        </dl>
+        <div class="row wrap">
+          <button type="button" id="openData">Open data folder</button>
+          <button type="button" id="openLog">Open log file</button>
+          <button type="button" id="replay">Replay the intro</button>
+        </div>
+        <p class="hint">No telemetry, no accounts, no analytics. The log stays in the data folder.</p>
+        <h2 class="danger-title">Danger zone</h2>
+        <div class="danger">
+          <div class="opt">
+            <div>
+              <b>Reset my cat</b>
+              <p class="hint">Back to the default name, coat, accessory and size. Friends stay.</p>
+            </div>
+            <button type="button" id="resetCat" class="warn">Reset my cat</button>
+          </div>
+          <div class="opt">
+            <div>
+              <b>Delete all my data</b>
+              <p class="hint">
+                Clears your settings, friends list, friend code and saved server identity on this computer, then shows
+                the intro again.
+              </p>
+            </div>
+            <button type="button" id="deleteAll" class="warn">Delete all my data</button>
+          </div>
+          <div class="confirm" id="confirm" role="alertdialog" aria-labelledby="confirmText" hidden>
+            <p id="confirmText"></p>
+            <div class="row">
+              <button type="button" id="confirmNo">Cancel</button
+              ><button type="button" id="confirmYes" class="warn"></button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script src="../dist/settings.js"></script>
+  </body>
+</html>
