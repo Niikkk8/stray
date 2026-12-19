@@ -1,0 +1,10 @@
+package-lock.json
+**/dist/
+**/build-test/
+**/release/
+**/captures/
+**/assets/
+**/data/
+packages/art/preview/
+docs/media/
+**/build/
