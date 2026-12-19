@@ -1,0 +1,17 @@
+{
+  "name": "@stray/art",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pixel art for Stray, generated from code: the cat, its accessories, items, effects, UI and scene kit.",
+  "license": "MIT",
+  "author": "Niket Shah",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "node src/build.mjs",
+    "test": "node --test \"test/*.test.mjs\"",
+    "preview": "node src/build.mjs && node src/preview.mjs"
+  }
+}
