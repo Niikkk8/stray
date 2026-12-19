@@ -1,0 +1,83 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and test
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tag, versions and changelog agree
+        env:
+          TAG: ${{ github.ref_name }}
+        run: npm run release:check -- $env:TAG
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run dist
+      - name: Checksums and release notes
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $dir = 'packages/app/release'
+          $files = Get-ChildItem "$dir/Stray-Setup-*.exe", "$dir/Stray-*-portable.zip", "$dir/Stray-Setup-*.exe.blockmap"
+          $lines = $files | Where-Object { $_.Extension -ne '.blockmap' } | ForEach-Object {
+            '{0} *{1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower(), $_.Name
+          }
+          $lines | Set-Content -Encoding ascii "$dir/SHA256SUMS.txt"
+          $version = $env:TAG.TrimStart('v')
+          node scripts/release.mjs notes $version | Set-Content -Encoding utf8 "$dir/notes.md"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          if-no-files-found: error
+          path: |
+            packages/app/release/Stray-Setup-*.exe
+            packages/app/release/Stray-Setup-*.exe.blockmap
+            packages/app/release/Stray-*-portable.zip
+            packages/app/release/SHA256SUMS.txt
+            packages/app/release/notes.md
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: release
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --draft \
+            --verify-tag \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Stray ${TAG#v}" \
+            --notes-file release/notes.md \
+            release/Stray-Setup-*.exe \
+            release/Stray-Setup-*.exe.blockmap \
+            release/Stray-*-portable.zip \
+            release/SHA256SUMS.txt

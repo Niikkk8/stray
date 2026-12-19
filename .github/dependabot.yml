@@ -1,0 +1,34 @@
+# Weekly update PRs. Minor and patch updates are grouped into one PR per ecosystem so a
+# week of bumps is one review. Major versions are never proposed here: Electron, TypeScript
+# and the Node typings are upgraded by hand, because each one needs code changes and a
+# security review (see docs/security.md). Ignoring majors also keeps @types/node on the
+# Node line named in package.json "engines", so the typings never describe a runtime we
+# do not ship on.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: 'build(deps)'
+    groups:
+      npm-minor-and-patch:
+        update-types: ['minor', 'patch']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2
+    commit-message:
+      prefix: 'ci(deps)'
+    groups:
+      github-actions:
+        update-types: ['minor', 'patch']
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
