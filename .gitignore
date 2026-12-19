@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build-test/
+release/
+captures/
+data/
+*.log
+bots.log
+run.log
+.env*
+!.env.example
