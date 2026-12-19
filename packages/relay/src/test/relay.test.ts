@@ -171,7 +171,9 @@ test('an unauthenticated socket is closed after the hello timeout', async () => 
   try {
     const c = new RelayClient({ url: s.url })
     await c.open()
-    assert.ok(await until(() => !c.isOpen, 1000))
+    // The close code is recorded on the socket's close event, which comes after it stops
+    // being open, so wait for the code itself (checking isOpen alone raced on slow runners).
+    assert.ok(await until(() => c.lastCloseCode !== null, 3000))
     assert.equal(c.lastCloseCode, 1008)
   } finally {
     await s.stop()
