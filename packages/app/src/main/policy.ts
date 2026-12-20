@@ -27,6 +27,14 @@ export const CSP_META = DIRECTIVES.join('; ')
 /** Sent as a header on every app:// response. */
 export const CSP_HEADER = `${CSP_META}; frame-ancestors 'none'`
 
+/**
+ * The one permission the app's own pages get: putting plain text on the clipboard (the friend code
+ * and invite link buttons). It cannot read the clipboard. Everything else stays refused.
+ */
+export function allowedPermission(permission: string): boolean {
+  return permission === 'clipboard-sanitized-write'
+}
+
 // ---------- which page may do what ----------
 const APP_ORIGIN = 'app://stray'
 export type Page = 'overlay' | 'settings' | 'intro' | 'invite'

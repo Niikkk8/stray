@@ -1,5 +1,17 @@
 import { parseAppearance, parseCatName, type Appearance } from './appearance.js'
-import { ITEMS, PRINTS, REFUSALS, isOneOf, type ItemId, type PrintId, type VisitRefusal } from './whitelists.js'
+import {
+  ITEMS,
+  PRINTS,
+  REFUSALS,
+  REPLIES,
+  SIGNS,
+  isOneOf,
+  type ItemId,
+  type PrintId,
+  type ReplyId,
+  type SignId,
+  type VisitRefusal
+} from './whitelists.js'
 
 export const VISIT_MS = 150_000
 export const ANSWER_MS = 10_000
@@ -19,6 +31,9 @@ export type VisitMessage =
   | ({ type: 'drop'; visitId: string; item: ItemId } & Pos)
   | { type: 'shoo'; visitId: string }
   | ({ type: 'mess'; visitId: string; print: PrintId } & Pos)
+  /** a sign, on its own (no visit needed); visitId is just the message's id */
+  | { type: 'sign'; visitId: string; sign: SignId; name: string; appearance: Appearance }
+  | { type: 'reply'; visitId: string; reply: ReplyId }
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -38,6 +53,7 @@ export type ParseError =
   | 'bad_item'
   | 'bad_print'
   | 'bad_position'
+  | 'bad_sign'
 
 type ParseResult = { ok: true; msg: VisitMessage } | { ok: false; error: ParseError }
 const bad = (error: ParseError): ParseResult => ({ ok: false, error })
@@ -51,7 +67,9 @@ const KEYS: Record<string, readonly string[]> = {
   steal: ['visitId', 'item', 'x', 'y'],
   drop: ['visitId', 'item', 'x', 'y'],
   shoo: ['visitId'],
-  mess: ['visitId', 'print', 'x', 'y']
+  mess: ['visitId', 'print', 'x', 'y'],
+  sign: ['visitId', 'sign', 'name', 'appearance'],
+  reply: ['visitId', 'reply']
 }
 
 /** null = bad position (not a finite number); numbers are clamped to 0..100. */
@@ -116,6 +134,16 @@ export function parseMessage(event: unknown, payload: unknown): ParseResult {
       if (!ps) return bad('bad_position')
       return { ok: true, msg: { type: 'mess', visitId, print: p.print, ...ps } }
     }
+    case 'sign': {
+      const name = parseCatName(p.name)
+      const appearance = parseAppearance(p.appearance)
+      if (!isOneOf(SIGNS, p.sign)) return bad('bad_sign')
+      if (!name) return bad('bad_name')
+      if (!appearance) return bad('bad_appearance')
+      return { ok: true, msg: { type: 'sign', visitId, sign: p.sign, name, appearance } }
+    }
+    case 'reply':
+      return isOneOf(REPLIES, p.reply) ? { ok: true, msg: { type: 'reply', visitId, reply: p.reply } } : bad('bad_sign')
     default:
       return bad('unknown_event')
   }

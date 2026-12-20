@@ -1,10 +1,27 @@
 // esbuild bundles: main and preload for Electron (CommonJS, node), the two renderers (browser).
 // --tests compiles src and test to build-test/ for node --test.
 import { build } from 'esbuild'
-import { readdirSync, rmSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 const tests = process.argv.includes('--tests')
+
+// Friends over the internet need the project URL and the publishable key (both are public by design).
+// They come from the environment or packages/app/.env.local; without them that option says it is not set up.
+function online(name) {
+  if (process.env[name]) return process.env[name]
+  if (!existsSync('.env.local')) return ''
+  const line = readFileSync('.env.local', 'utf8')
+    .split(/\r?\n/)
+    .find((l) => l.startsWith(name + '='))
+  return line ? line.slice(name.length + 1).trim() : ''
+}
+const define = {
+  __STRAY_SUPABASE_URL__: JSON.stringify(tests ? '' : online('STRAY_SUPABASE_URL')),
+  __STRAY_SUPABASE_KEY__: JSON.stringify(
+    tests ? '' : online('STRAY_SUPABASE_PUBLISHABLE_KEY') || online('STRAY_SUPABASE_ANON_KEY')
+  )
+}
 
 if (tests) {
   rmSync('build-test', { recursive: true, force: true })
@@ -18,6 +35,7 @@ if (tests) {
     platform: 'node',
     format: 'cjs',
     target: 'node22',
+    define,
     sourcemap: 'inline',
     external: ['electron', '@electron/fuses'],
     logLevel: 'warning'
@@ -28,6 +46,7 @@ if (tests) {
   await build({
     ...common,
     entryPoints: ['src/main/main.ts'],
+    define,
     outfile: 'dist/main.js',
     platform: 'node',
     format: 'cjs',

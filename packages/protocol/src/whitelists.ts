@@ -13,8 +13,23 @@ export const ACCESSORIES = ['none', 'bandana', 'scarf', 'bell', 'bow', 'crown', 
 export const PRINTS = ['paw', 'fur', 'scratch', 'spill'] as const
 /** Why a host says no to a visit. */
 export const REFUSALS = ['nobody', 'busy', 'focus', 'asleep'] as const
+/** A sign a friend's cat can carry over. Fixed ids: there is no free text to moderate. */
+export const SIGNS = ['break', 'lunch', 'water', 'ping', 'call', 'gg', 'heart', 'bed'] as const
+/** The one-tap answers to a sign. */
+export const REPLIES = ['yes', 'five', 'later'] as const
 /** The broadcast event names, one per message type. */
-export const EVENTS = ['visit', 'visit_ok', 'visit_no', 'visit_end', 'steal', 'drop', 'shoo', 'mess'] as const
+export const EVENTS = [
+  'visit',
+  'visit_ok',
+  'visit_no',
+  'visit_end',
+  'steal',
+  'drop',
+  'shoo',
+  'mess',
+  'sign',
+  'reply'
+] as const
 
 export type ItemId = (typeof ITEMS)[number]
 export type CoatId = (typeof COATS)[number]
@@ -23,6 +38,8 @@ export type EyesId = (typeof EYES)[number]
 export type AccessoryId = (typeof ACCESSORIES)[number]
 export type PrintId = (typeof PRINTS)[number]
 export type VisitRefusal = (typeof REFUSALS)[number]
+export type SignId = (typeof SIGNS)[number]
+export type ReplyId = (typeof REPLIES)[number]
 export type EventName = (typeof EVENTS)[number]
 
 export function isOneOf<T extends string>(list: readonly T[], v: unknown): v is T {

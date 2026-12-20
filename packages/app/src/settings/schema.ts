@@ -13,12 +13,15 @@ import {
   type CoatId,
   type ItemId
 } from '@stray/protocol'
+import { parseReminders, type Reminder } from './reminders'
 
 export const SIZES = { small: 96, medium: 144, large: 192 } as const
 export type SizeId = keyof typeof SIZES
 export const NAME_MAX = 20
 const MAX_FRIENDS = 50
 export const MAX_LOOT = 50
+/** 0.1.0's built-in friend. What it left behind is dropped. */
+const RETIRED_PRETEND_FRIEND = 'noodle-pickle-47'
 /** Longest text a friend code field may hold before it is not looked at. */
 export const MAX_CODE_INPUT = 40
 /** What the relay lets you do to a friendship row. */
@@ -42,7 +45,9 @@ export const PATCH_KEYS = [
   'quietEnabled',
   'quietStart',
   'quietEnd',
-  'quietMode'
+  'quietMode',
+  'reminders',
+  'hotkeys'
 ] as const
 export const MAX_BLOCKED = 200
 export const MAX_REPORTS = 200
@@ -72,7 +77,7 @@ export interface Friend {
   code: string
   addedAt: number
 }
-type FriendsSource = 'simulator' | 'relay'
+type FriendsSource = 'relay' | 'supabase'
 /** The relay identity. The token is a secret: stored here, never logged, never shown. */
 interface RelayIdentity {
   uid: string
@@ -109,7 +114,7 @@ export interface Settings {
   localId: string | null
   friends: Friend[]
   loot: Loot[]
-  /** where friends come from: the built-in simulator or a stray-relay server */
+  /** where friends come from: the hosted service or your own stray-relay server */
   friendsSource: FriendsSource
   /** host:port of the relay */
   relayAddress: string
@@ -131,6 +136,9 @@ export interface Settings {
   blocked: string[]
   /** local record of reports, newest last */
   reports: Report[]
+  reminders: Reminder[]
+  /** steer the cat with Ctrl+Alt+arrows */
+  hotkeys: boolean
 }
 
 const DEFAULT_RELAY = '127.0.0.1:8787'
@@ -165,7 +173,7 @@ export const DEFAULTS: Settings = {
   localId: null,
   friends: [],
   loot: [],
-  friendsSource: 'simulator',
+  friendsSource: 'supabase',
   relayAddress: DEFAULT_RELAY,
   relayIdentity: null,
   relayCode: null,
@@ -177,7 +185,9 @@ export const DEFAULTS: Settings = {
   quietMode: 'sleep',
   friendPrefs: {},
   blocked: [],
-  reports: []
+  reports: [],
+  reminders: [],
+  hotkeys: false
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -237,6 +247,7 @@ export function validateSettings(raw: unknown): Settings {
       if (typeof l !== 'object' || l === null) continue
       const ll = l as Record<string, unknown>
       if (!isOneOf(ITEMS, ll.item) || typeof ll.from !== 'string' || !isValidCode(ll.from)) continue
+      if (ll.from === RETIRED_PRETEND_FRIEND) continue
       loot.push({ item: ll.item, from: ll.from, at: typeof ll.at === 'number' ? ll.at : 0 })
     }
   }
@@ -295,7 +306,8 @@ export function validateSettings(raw: unknown): Settings {
     localId: typeof o.localId === 'string' && UUID.test(o.localId) ? o.localId.toLowerCase() : null,
     friends,
     loot: loot.slice(-MAX_LOOT),
-    friendsSource: o.friendsSource === 'relay' ? 'relay' : 'simulator',
+    // anything else, including the pretend friend of 0.1.0, goes online
+    friendsSource: o.friendsSource === 'relay' ? 'relay' : 'supabase',
     relayAddress: parseAddress(o.relayAddress) ?? d.relayAddress,
     relayIdentity,
     relayCode: typeof o.relayCode === 'string' && isValidCode(o.relayCode) ? o.relayCode : null,
@@ -307,7 +319,9 @@ export function validateSettings(raw: unknown): Settings {
     quietMode: isOneOf(QUIET_MODES, o.quietMode) ? o.quietMode : d.quietMode,
     friendPrefs,
     blocked,
-    reports: reports.slice(-MAX_REPORTS)
+    reports: reports.slice(-MAX_REPORTS),
+    reminders: parseReminders(o.reminders),
+    hotkeys: bool(o.hotkeys, d.hotkeys)
   }
 }
 

@@ -80,7 +80,8 @@ function harness(opts: Partial<SimOptions> = {}, flags = { paused: false, hidden
     },
     notify: (n) => h.notes.push(n),
     log: (l) => h.logs.push(l),
-    onLoot: (i) => h.loot.push(i)
+    onLoot: (i) => h.loot.push(i),
+    onReply: () => undefined
   })
   h.session.start()
   void sim.connect(me)
@@ -200,14 +201,22 @@ test('junk and out-of-turn messages are dropped and change nothing', () => {
   assert.equal(h.world.visitor?.queue.length, 0)
 })
 
-test('SupabaseTransport is a stub that refuses to run', async () => {
-  const t = new SupabaseTransport()
-  await assert.rejects(
-    t.connect({ userId: '', code: '', name: '', appearance: fakeFriend('A-AAAA').appearance }),
-    /not configured/
-  )
-  assert.throws(() => t.sendVisit('otter-comet-98', { type: 'shoo', visitId: 'a' }), /not configured/)
+test('the internet transport without its project settings says so and sends nothing', async () => {
+  const logs: string[] = []
+  const t = new SupabaseTransport({
+    url: '',
+    publishableKey: '',
+    storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    clock: new FakeClock(),
+    rnd: seeded(1),
+    log: (l) => logs.push(l)
+  })
+  await t.connect({ userId: '', code: '', name: '', appearance: fakeFriend('otter-comet-98').appearance })
+  assert.equal(t.status.state, 'reconnecting')
+  t.sendVisit('otter-comet-98', { type: 'shoo', visitId: 'a' })
   assert.equal(t.isOnline('otter-comet-98'), false)
+  assert.ok(logs.some((l) => /not set up/.test(l)))
+  await t.disconnect()
 })
 
 test('receive-side rate limit: floods of mess and visits from one sender are cut off', async () => {

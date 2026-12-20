@@ -20,6 +20,6 @@ npm test -w @stray/protocol     # tsc, then node --test
 
 It has not been applied to any database, and the row level security and Realtime policies are untested. The header of the file lists the dashboard settings it assumes and how to roll it back. The app does not use it: the only networked transport today is the relay in [`@stray/relay`](../relay/README.md), which re-implements these rules in TypeScript.
 
-## Known gap in the Supabase design
+## Who a message is from, on Supabase
 
-A broadcast client can put any `from` in a payload and any event name on a channel. The relay stamps the sender itself and rejects a mismatched `from`; on Supabase alone neither is enforceable, so the receiving app's own checks are the only defence. An Edge Function in front of the channel would close this gap, with the relay as its specification. See [docs/security.md](../../docs/security.md).
+The sender is the channel it arrived on, never the payload. Each direction of a friendship has its own private channel, `pet:<from>:<to>`, that only `<from>` may write to and only the two may read, so a friend cannot speak as another friend. `pet:<uid>` carries presence only, and only that user may write to it. What the database cannot check is the shape of a payload, so the receiving app validates every message. See [docs/security.md](../../docs/security.md).

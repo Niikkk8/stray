@@ -445,32 +445,49 @@ grant execute on function stray.friends_overview() to authenticated;
 grant execute on function stray.are_friends(uuid, uuid) to authenticated;
 
 -- ---------------------------------------------------------------- realtime
--- One private channel per user: "pet:<user id>". You track presence on your own channel;
--- only you and your accepted friends may join (Realtime Authorization). Presence gives the online
--- dot, broadcast carries the visit messages.
+-- Private channels only, and the topic itself says who is speaking, so no message can be forged:
+--   pet:<user id>             presence (the online dot). Only that user may write to it.
+--   pet:<from id>:<to id>     visit messages one way. Only <from> may write, only the two may read.
+-- Both kinds need an accepted friendship for anyone but yourself. The app takes the sender from
+-- the topic it listens on, never from the payload.
 -- realtime.messages is shared by the whole project. Policies are permissive (OR-ed), so these
 -- two can only ADD access, and only for topics starting with 'pet:'. They never restrict or
 -- widen anything for another app's topics.
 -- NOTE: the table check constraint calls valid_appearance as the inserting role, hence the
 -- grant to authenticated above.
 
-create or replace function stray.may_use_pet_channel(topic text)
+create or replace function stray.may_use_pet_channel(topic text, writing boolean)
 returns boolean
-language sql stable security definer set search_path = ''
+language plpgsql stable security definer set search_path = ''
 as $$
-  select topic like 'pet:%'
-    and (
-      topic = 'pet:' || auth.uid()::text
-      or exists (
-        select 1 from stray.friendships f
-        where f.status = 'accepted'
-          and ((f.requester = auth.uid() and topic = 'pet:' || f.addressee::text)
-            or (f.addressee = auth.uid() and topic = 'pet:' || f.requester::text))
-      )
-    );
+declare
+  me text := auth.uid()::text;
+  parts text[] := string_to_array(topic, ':');
+  other text;
+begin
+  if me is null or parts[1] <> 'pet' then return false; end if;
+  if array_length(parts, 1) = 2 then
+    if parts[2] = me then return true; end if;
+    if writing then return false; end if;
+    other := parts[2];
+  elsif array_length(parts, 1) = 3 then
+    if parts[2] = me then other := parts[3];
+    elsif parts[3] = me and not writing then other := parts[2];
+    else return false;
+    end if;
+  else
+    return false;
+  end if;
+  return exists (
+    select 1 from stray.friendships f
+    where f.status = 'accepted'
+      and ((f.requester = auth.uid() and f.addressee::text = other)
+        or (f.addressee = auth.uid() and f.requester::text = other))
+  );
+end;
 $$;
-revoke execute on function stray.may_use_pet_channel(text) from public, anon;
-grant execute on function stray.may_use_pet_channel(text) to authenticated;
+revoke execute on function stray.may_use_pet_channel(text, boolean) from public, anon;
+grant execute on function stray.may_use_pet_channel(text, boolean) to authenticated;
 
 drop policy if exists "stray_pet_channels_listen" on realtime.messages;
 create policy "stray_pet_channels_listen" on realtime.messages
@@ -478,7 +495,7 @@ create policy "stray_pet_channels_listen" on realtime.messages
   using (
     realtime.messages.extension in ('presence', 'broadcast')
     and (select realtime.topic()) like 'pet:%'
-    and stray.may_use_pet_channel((select realtime.topic()))
+    and stray.may_use_pet_channel((select realtime.topic()), false)
   );
 
 drop policy if exists "stray_pet_channels_send" on realtime.messages;
@@ -487,8 +504,11 @@ create policy "stray_pet_channels_send" on realtime.messages
   with check (
     realtime.messages.extension in ('presence', 'broadcast')
     and (select realtime.topic()) like 'pet:%'
-    and stray.may_use_pet_channel((select realtime.topic()))
+    and stray.may_use_pet_channel((select realtime.topic()), true)
   );
+
+-- the first version of the helper let any friend write to your channel
+drop function if exists stray.may_use_pet_channel(text);
 
 -- ================================================================ ROLLBACK (do not run with the above)
 -- Removes everything Stray added and nothing else. Run it on its own, by hand.

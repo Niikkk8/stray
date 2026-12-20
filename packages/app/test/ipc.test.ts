@@ -57,7 +57,7 @@ test('settings patch: valid patches pass, whole payload rejected on any unknown 
     { sleepDelaySec: 99999 },
     { sleepDelaySec: NaN },
     { sleepDelaySec: '90' },
-    { friendsSource: 'supabase' },
+    { friendsSource: 'carrier-pigeon' },
     { relayAddress: 'evil.example' },
     { relayAddress: 'a'.repeat(400) + ':1' },
     { relayAddress: 'host:99999' },

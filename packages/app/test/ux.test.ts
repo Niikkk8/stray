@@ -276,7 +276,7 @@ test('the invite answer, reset and no-payload channels are strict', () => {
 test('connection states: plain words, no raw errors, the cat carries on when offline', () => {
   const raw = 'connect ECONNREFUSED 127.0.0.1:8787 at TCPConnectWrap.afterConnect (node:net:1555:16)'
   const views = [
-    describeConnection('simulator', { state: 'idle' }),
+    describeConnection('supabase', { state: 'idle' }),
     describeConnection('relay', { state: 'idle' }),
     describeConnection('relay', { state: 'connecting', attempt: 2 }),
     describeConnection('relay', { state: 'connected', code: CODE }),
@@ -289,7 +289,7 @@ test('connection states: plain words, no raw errors, the cat carries on when off
   ]
   assert.deepEqual(
     views.map((v) => v.kind),
-    ['local', 'offline', 'connecting', 'connected', 'reconnecting', 'failed', 'failed']
+    ['offline', 'offline', 'connecting', 'connected', 'reconnecting', 'failed', 'failed']
   )
   for (const v of views) {
     const text = `${v.title} ${v.detail}`

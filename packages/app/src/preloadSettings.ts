@@ -2,7 +2,15 @@
 // arguments checked here and again in the main process.
 import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from './ipc/channels'
-import { parseCodeArg, parsePrefs, parseReport, parseReset, parseRespond, parseSettingsPatch } from './ipc/validate'
+import {
+  parseCodeArg,
+  parsePrefs,
+  parseReport,
+  parseSignArg,
+  parseReset,
+  parseRespond,
+  parseSettingsPatch
+} from './ipc/validate'
 import type { SettingsApi } from './shared'
 
 function on<T>(channel: string, fn: (d: T) => void): void {
@@ -25,7 +33,7 @@ const api: SettingsApi = {
   },
   removeFriend: (c) => ipcRenderer.invoke(CH.friendsRemove, code(c)),
   visit: (c) => ipcRenderer.invoke(CH.friendsVisit, code(c)),
-  simulate: (c) => ipcRenderer.invoke(CH.friendsSimulate, code(c)),
+  sign: (c, sign) => ipcRenderer.invoke(CH.friendsSign, need(parseSignArg({ code: c, sign }), 'sign')),
   respond: (id, action) => ipcRenderer.invoke(CH.relayRespond, need(parseRespond({ id, action }), 'respond')),
   retryRelay: () => ipcRenderer.invoke(CH.relayRetry),
   allowVisits: (c, allow) =>

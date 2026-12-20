@@ -15,6 +15,8 @@ import {
   type WorldState
 } from '../behaviour/world'
 import { visitorAnimT } from '../behaviour/visitor'
+import { REPLY_BUTTONS, SIGN_TEXT } from '../behaviour/notes'
+import { drawBoard, type Board } from './signboard'
 import { animTable } from '../core/manifest'
 import type { Settings } from '../settings/schema'
 import type { OverlayInit } from '../shared'
@@ -48,6 +50,15 @@ let pending: WorldInput = { ...NO_INPUT }
 let hit = false
 let lastSig = ''
 let frames = 0
+/** where the buttons under signs were last drawn, for hit tests */
+let buttons: { owner: 'courier' | 'home'; key: string; x: number; y: number; w: number; h: number }[] = []
+/** the cat is under the mouse button; it becomes a drag once the pointer moves */
+let grab: { x: number; dragging: boolean } | null = null
+const DRAG_PX = 8
+const POP_MS = 220
+/** when each sign on screen appeared, for the pop */
+const popped = new Map<string, number>()
+let lastHover: string | null = null
 
 // mulberry32, seeded from the clock: behaviour stays deterministic per seed in tests
 let seed = (Date.now() ^ 0x9e3779b9) >>> 0
@@ -88,7 +99,7 @@ interface CatDraw {
   frame: number
   left: number
   top: number
-  who: 'home' | 'visitor'
+  who: 'home' | 'visitor' | 'courier'
 }
 
 function catDraws(): CatDraw[] {
@@ -107,7 +118,11 @@ function catDraws(): CatDraw[] {
     })
   }
   const v = world.visitor
-  if (v && v.phase !== 'gone' && world.look) {
+  // a friend who sends a sign while their cat is here would be on screen twice: only the one
+  // holding the sign is drawn
+  const carrier = world.courier
+  const twice = !!carrier && carrier.look.name === world.look?.name && carrier.look.coat === world.look.coat
+  if (v && v.phase !== 'gone' && world.look && !twice) {
     const frame = frameAt(anims[v.anim], visitorAnimT(v))
     out.push({
       look: { coat: world.look.coat, accessory: world.look.accessory },
@@ -117,6 +132,20 @@ function catDraws(): CatDraw[] {
       left: v.x,
       top: init.floorY - groundY(v.anim, v.dir, frame) * k(),
       who: 'visitor'
+    })
+  }
+  const m = world.courier
+  if (m) {
+    const anim: AnimName = m.phase === 'hold' ? 'idle' : 'walk'
+    const frame = frameAt(anims[anim], m.t)
+    out.push({
+      look: { coat: m.look.coat, accessory: m.look.accessory },
+      anim,
+      dir: m.dir,
+      frame,
+      left: m.x,
+      top: init.floorY - groundY(anim, m.dir, frame) * k(),
+      who: 'courier'
     })
   }
   return out
@@ -148,7 +177,7 @@ function effectRise(e: Effect): number {
   return 0
 }
 
-function headOf(who: 'home' | 'visitor', draws: CatDraw[]): { x: number; top: number } | null {
+function headOf(who: CatDraw['who'], draws: CatDraw[]): { x: number; top: number } | null {
   const d = draws.find((x) => x.who === who)
   if (!d) return null
   const f = art.cat.animations[d.anim].frames[d.frame]!
@@ -234,25 +263,93 @@ function draw(): void {
       art.drawFx(ctx, s, e.x - (s.width * kk) / 2, floor - e.y + 1 * kk, kk, dpr)
     }
   }
+  // 6. signs and their buttons
+  buttons = []
+  const show = (
+    owner: 'courier' | 'home',
+    id: string,
+    at: { x: number; top: number },
+    card: Omit<Board, 'cx' | 'bottom' | 'hover' | 'pop'>
+  ): void => {
+    const key = `${owner}:${id}`
+    if (!popped.has(key)) popped.set(key, performance.now())
+    const under = hoverKey()
+    const drawn = drawBoard(
+      ctx,
+      {
+        ...card,
+        cx: at.x,
+        bottom: at.top - 3 * kk,
+        hover: under?.startsWith(owner + ':') ? under.slice(owner.length + 1) : null,
+        pop: popOf(key)
+      },
+      init.size,
+      init.width
+    )
+    for (const btn of drawn) buttons.push({ owner, ...btn })
+  }
+  const ch = headOf('courier', draws)
+  const m = world.courier
+  if (ch && m && m.phase === 'hold')
+    show('courier', m.id, ch, {
+      title: SIGN_TEXT[m.sign],
+      sub: `from ${m.look.name}`,
+      icon: m.sign,
+      buttons: REPLY_BUTTONS
+    })
+  const hh = headOf('home', draws)
+  const held = world.homeSign
+  if (hh && held && world.cat.mode !== 'walk') {
+    const icon =
+      held.id === 'reply'
+        ? 'yes'
+        : held.id in SIGN_TEXT || held.id === 'stretch' || held.id === 'eyes'
+          ? held.id
+          : 'note'
+    show('home', held.id, hh, { title: held.title, sub: held.sub, icon, buttons: held.buttons })
+  }
+  // forget signs that are gone, so the next one pops again
+  for (const key of popped.keys()) if (key !== `courier:${m?.id}` && key !== `home:${held?.id}`) popped.delete(key)
   frames++
 }
 
-/** Draws the visitor's name above its head. Returns the tag height. */
+/** How far a card has popped in, 0 to 1, eased. */
+function popOf(key: string): number {
+  const t = Math.min(1, (performance.now() - (popped.get(key) ?? 0)) / POP_MS)
+  return 1 - (1 - t) ** 3
+}
+function popping(): boolean {
+  const now = performance.now()
+  return [...popped.values()].some((t) => now - t < POP_MS)
+}
+/** The button under the pointer, as owner:key. */
+function hoverKey(): string | null {
+  const c = cursor
+  if (!c) return null
+  const b = buttons.find((r) => c.x >= r.x && c.x < r.x + r.w && c.y >= r.y && c.y < r.y + r.h)
+  if (b) lastHover = `${b.owner}:${b.key}`
+  else if (buttons.length) lastHover = null
+  return lastHover
+}
+
+/** The visitor's name above its head, in the same pixel style as the signs. Returns the tag height. */
 function nameTag(text: string, cx: number, bottom: number): number {
   const fs = Math.max(11, Math.round(init.size / 12))
-  ctx.font = `600 ${fs}px "Segoe UI", system-ui, sans-serif`
-  const w = Math.ceil(ctx.measureText(text).width) + 12
-  const h = fs + 8
+  const u = Math.max(2, Math.round(init.size / 48))
+  ctx.font = `700 ${fs}px "Segoe UI", system-ui, sans-serif`
+  const w = Math.ceil(ctx.measureText(text).width) + 8 * u
+  const h = fs + 4 * u
   const x = Math.round(cx - w / 2)
   const y = Math.round(bottom - h)
-  ctx.fillStyle = '#15132B'
-  ctx.fillRect(x - 1, y - 1, w + 2, h + 2)
-  ctx.fillStyle = '#FBFAFF'
-  ctx.fillRect(x + 1, y + 1, w - 2, h - 2)
-  ctx.fillStyle = '#15132B'
+  ctx.fillStyle = '#1B1426'
+  ctx.fillRect(x, y - u, w, h + 2 * u)
+  ctx.fillRect(x - u, y, w + 2 * u, h)
+  ctx.fillStyle = '#FFF4DC'
+  ctx.fillRect(x, y, w, h)
+  ctx.fillStyle = '#1B1426'
   ctx.textBaseline = 'middle'
-  ctx.fillText(text, x + 6, y + h / 2 + 1)
-  return h + 2
+  ctx.fillText(text, x + 4 * u, y + h / 2 + 1)
+  return h + 2 * u
 }
 
 /** Cheap signature of what is on screen; equal signatures skip the redraw. */
@@ -275,15 +372,27 @@ function signature(): string {
     } else parts.push(e.id, effectFrame(e, 4), Math.round(effectRise(e)))
   }
   parts.push(world.cat.carrying ?? '', world.visitor?.carrying?.item ?? '')
+  parts.push(world.courier?.id ?? '', world.courier?.phase ?? '', world.homeSign?.id ?? '', world.homeSign?.title ?? '')
+  parts.push(hoverKey() ?? '')
+  for (const key of popped.keys()) parts.push(Math.round(popOf(key) * 10))
   return parts.join(',')
 }
 
 // ---------- hit test ----------
-type Target = { kind: 'home' } | { kind: 'visitor' } | { kind: 'item'; key: number } | null
+type Target =
+  | { kind: 'home' }
+  | { kind: 'visitor' }
+  | { kind: 'item'; key: number }
+  | { kind: 'sign'; owner: 'courier' | 'home'; key: string }
+  | null
 
 function hitTest(x: number, y: number): Target {
   const kk = k()
-  const draws = catDraws().reverse() // visitor drawn last = on top
+  const button = buttons.find((b) => x >= b.x && x < b.x + b.w && y >= b.y && y < b.y + b.h)
+  if (button) return { kind: 'sign', owner: button.owner, key: button.key }
+  const draws = catDraws()
+    .filter((d) => d.who !== 'courier')
+    .reverse() // visitor drawn last = on top
   for (const d of draws) {
     if (x < d.left || x >= d.left + init.size || y < d.top || y >= d.top + init.size) continue
     const a = art.catAlpha(d.look.coat, d.anim, d.dir, d.frame, (x - d.left) / kk, (y - d.top) / kk)
@@ -301,7 +410,7 @@ function hitTest(x: number, y: number): Target {
 
 function updateHit(): void {
   if (!world) return
-  const h = cursor !== null && !paused && hitTest(cursor.x, cursor.y) !== null
+  const h = grab !== null || (cursor !== null && !paused && hitTest(cursor.x, cursor.y) !== null)
   if (h !== hit) {
     hit = h
     api.hit(h)
@@ -311,6 +420,7 @@ function updateHit(): void {
 
 // ---------- loop ----------
 function nextDelay(): number {
+  if (popping()) return 33
   if (isMoving(world)) return MOVE_MS
   let d = 60_000
   const nextFrame = (fps: number, t: number): number => {
@@ -319,6 +429,7 @@ function nextDelay(): number {
   }
   if (world.cat.mode !== 'away') d = Math.min(d, nextFrame(anims[world.cat.anim].fps, world.cat.animT))
   if (world.visitor) d = Math.min(d, nextFrame(anims[world.visitor.anim].fps, world.visitor.animT))
+  if (world.courier) d = Math.min(d, nextFrame(anims.idle.fps, world.courier.t))
   for (const e of world.effects) {
     if (e.kind === 'paw') d = Math.min(d, e.dur / 10 - (e.t % (e.dur / 10)))
     else if (e.kind === 'dust' || e.kind === 'sparkle') d = Math.min(d, 60)
@@ -385,22 +496,61 @@ function onPointer(x: number, y: number): void {
     }
     lastMoveAt = now
     cursor = { x, y }
+    // a button lights up as soon as the pointer is on it
+    if (buttons.length) kick()
   }
   updateHit()
 }
 
-window.addEventListener('mousemove', (e) => onPointer(e.clientX, e.clientY))
-window.addEventListener('mousedown', (e) => {
-  const t = hitTest(e.clientX, e.clientY)
-  if (!t) return
-  if (t.kind === 'home') pending.clickCat = true
-  else if (t.kind === 'visitor') pending.clickVisitor = true
-  else pending.clickItem = t.key
-  cursor = { x: e.clientX, y: e.clientY }
+window.addEventListener('mousemove', (e) => {
+  onPointer(e.clientX, e.clientY)
+  if (!grab) return
+  if (!grab.dragging && Math.abs(e.clientX - grab.x) < DRAG_PX) return
+  grab.dragging = true
+  world = applyCommand(world, { type: 'catDrag', x: e.clientX }, env)
   kick()
 })
+// Windows can swallow the press when another app is in front and hand the overlay only the release
+// (seen on 20 Dec 2026: sign buttons did nothing). So a release with no press counts as the click.
+let pressed = false
 
-// right-click on the cat: a small menu (Pet, Sleep now, Settings), shown by the main process
+function press(t: Target, x: number, y: number): void {
+  if (!t) return
+  if (t.kind === 'home') return
+  if (t.kind === 'sign') pending.clickSign = { owner: t.owner, key: t.key }
+  else if (t.kind === 'visitor') pending.clickVisitor = true
+  else pending.clickItem = t.key
+  cursor = { x, y }
+  kick()
+}
+
+window.addEventListener('mouseup', (e) => {
+  const lost = !pressed
+  pressed = false
+  if (lost && e.button === 0) {
+    const t = hitTest(e.clientX, e.clientY)
+    if (t?.kind === 'home') {
+      pending.clickCat = true
+      kick()
+    } else press(t, e.clientX, e.clientY)
+  }
+  if (!grab) return
+  // a press that never moved is the old click: a swipe
+  if (!grab.dragging) pending.clickCat = true
+  grab = null
+  updateHit()
+  kick()
+})
+window.addEventListener('mousedown', (e) => {
+  pressed = true
+  const t = hitTest(e.clientX, e.clientY)
+  if (t?.kind === 'home') {
+    if (e.button !== 0) return
+    grab = { x: e.clientX, dragging: false }
+    cursor = { x: e.clientX, y: e.clientY }
+    kick()
+  } else press(t, e.clientX, e.clientY)
+})
 window.addEventListener('contextmenu', (e) => {
   e.preventDefault()
   if (hitTest(e.clientX, e.clientY)?.kind === 'home') api.menu()
@@ -429,6 +579,7 @@ api.onCursor((p) => {
 api.onCommand((d) => {
   world = applyCommand(world, d, env)
   if (world.look) void art.preload(art.lookPaths(world.look))
+  if (world.courier) void art.preload(art.lookPaths(world.courier.look))
   kick()
 })
 
@@ -501,6 +652,7 @@ api.onInit((d) => {
         items: world.items.map((i) => ({ item: i.item, phase: i.phase, x: Math.round(i.x), owner: i.owner })),
         effects: world.effects.map((e) => e.kind),
         frames,
+        buttons,
         paused,
         hit,
         size: init.size,

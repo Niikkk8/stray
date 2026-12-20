@@ -5,6 +5,7 @@ import {
   app,
   BrowserWindow,
   ipcMain,
+  globalShortcut,
   Menu,
   nativeImage,
   nativeTheme,
@@ -28,6 +29,8 @@ import { FriendsSession } from '../friends/session'
 import { DEMO_FRIEND, LocalSimulator } from '../friends/simulator'
 import { AutoVisits } from '../friends/autoVisits'
 import { RelayTransport } from '../friends/relay/transport'
+import { SupabaseTransport } from '../friends/supabase'
+import { sessionStorage } from './sessionStorage'
 import { DEFAULT_APPEARANCE, normalizeCode, type Appearance } from '@stray/protocol'
 import { realClock, type FriendsTransport, type Me } from '../friends/transport'
 import {
@@ -44,6 +47,9 @@ import {
   unblockCode,
   type Settings
 } from '../settings/schema'
+import { PRESETS, answerReminder, nextDue, withReminder } from '../settings/reminders'
+import { REMINDER_BUTTONS, REPLY_TEXT, SIGN_TEXT } from '../behaviour/notes'
+import { SIGNS, type ReplyId, type SignId } from '@stray/protocol'
 import { dndState, quietHides } from '../settings/quiet'
 import { describeConnection, statusDot } from '../friends/connection'
 import { INVITE_SCHEME, inviteFromArgv, inviteLink } from '../friends/invite'
@@ -56,6 +62,7 @@ import {
   parseInviteAnswer,
   parseNothing,
   parsePrefs,
+  parseSignArg,
   parseReport,
   parseReset,
   parseRespond,
@@ -121,7 +128,10 @@ let wasQuiet = false
 let tray: Tray | null = null
 let session: FriendsSession
 let sim: LocalSimulator
-let relay: RelayTransport | null = null
+/** the friends server in use: ours (Supabase) or one you run */
+let relay: RelayTransport | SupabaseTransport | null = null
+declare const __STRAY_SUPABASE_URL__: string
+declare const __STRAY_SUPABASE_KEY__: string
 let transport: FriendsTransport
 let auto: AutoVisits | null = null
 let catAsleep = false
@@ -409,6 +419,12 @@ function applyChanges(prev: Settings): void {
   applyVisibility()
   tickQuiet()
   if (prev.startWithWindows !== s.startWithWindows) applyLoginItem()
+  if (prev.hotkeys !== s.hotkeys) applyHotkeys()
+  // a reminder that was removed in Settings must not stay on screen
+  if (showing && !s.reminders.some((r) => r.id === showing)) {
+    toWorld({ type: 'clearHomeSign', id: showing })
+    showing = null
+  }
   if (prev.friendsSource !== s.friendsSource || prev.relayAddress !== s.relayAddress) {
     startFriends()
     pushRelay()
@@ -439,12 +455,8 @@ function trayIcon(): NativeImage {
 
 function friendCodes(): string[] {
   if (relay) return relay.friends.filter((f) => f.kind === 'friend').map((f) => f.code)
-  return [
-    DEMO_FRIEND,
-    ...settings()
-      .friends.map((f) => f.code)
-      .filter((c) => c !== DEMO_FRIEND)
-  ].filter((c) => !settings().blocked.includes(c))
+  // only test and screenshot runs have no server
+  return [DEMO_FRIEND]
 }
 
 function onlineCodes(): string[] {
@@ -478,8 +490,104 @@ function stateText(): string {
 
 function connectionLine(): string {
   const s = settings()
-  const v = describeConnection(s.friendsSource, relay?.status ?? { state: 'idle' })
+  const v = describeConnection(relay ? s.friendsSource : 'simulator', relay?.status ?? { state: 'idle' })
   return `${statusDot(v.kind)} ${v.kind === 'reconnecting' ? 'Reconnecting' : v.title}`
+}
+
+// ---------- signs, reminders and steering ----------
+let showing: string | null = null
+
+function sayTo(code: string, sign: SignId): string {
+  const r = session.sendSign(code, sign)
+  // a pop-up only when it did not go
+  if (r !== 'sent') notify(r === 'offline' ? `${code} is offline.` : 'Not a friend yet.')
+  return r
+}
+
+function remindOnce(text: string, minutes: number): void {
+  const r = { id: `once-${Date.now().toString(36)}`, text, everyMin: 0, due: Date.now() + minutes * 60_000 }
+  update({ ...settings(), reminders: withReminder(settings().reminders, r) })
+  log.log(`reminder set for ${minutes} minutes`)
+}
+
+function tickReminders(): void {
+  if (showing || !overlayReady || paused || hiddenNow() || dnd().active || session.away) return
+  const r = nextDue(settings().reminders, Date.now())
+  if (!r) return
+  showing = r.id
+  catAsleep = false
+  toWorld({
+    type: 'homeSign',
+    sign: { id: r.id, title: r.text, sub: `${settings().catName} says`, buttons: REMINDER_BUTTONS, ms: null }
+  })
+  log.log('reminder delivered')
+}
+
+function onReply(code: string, reply: ReplyId): void {
+  // the cat holds the answer up. A reminder on screen is not replaced, so then say it in a pop-up
+  if (showing) notify(`${code} says: ${REPLY_TEXT[reply]}`)
+  else
+    toWorld({
+      type: 'homeSign',
+      sign: { id: 'reply', title: REPLY_TEXT[reply], sub: `${code} says`, buttons: [], ms: 8000 }
+    })
+}
+
+function comeHere(): void {
+  const b = layout().bounds
+  const x = ((screen.getCursorScreenPoint().x - b.x) / b.width) * 100
+  toWorld({ type: 'catCome', x: Math.min(100, Math.max(0, x)) })
+}
+
+function applyHotkeys(): void {
+  globalShortcut.unregisterAll()
+  if (!settings().hotkeys || CHECK_RUN) return
+  const keys: Array<[string, () => void]> = [
+    ['Control+Alt+Left', () => toWorld({ type: 'catStep', dir: 'left' })],
+    ['Control+Alt+Right', () => toWorld({ type: 'catStep', dir: 'right' })],
+    ['Control+Alt+Up', comeHere],
+    ['Control+Alt+Down', () => toWorld({ type: 'catSit' })]
+  ]
+  for (const [accel, fn] of keys) if (!globalShortcut.register(accel, fn)) log.log(`hotkey taken: ${accel}`)
+}
+
+/** What you can ask your cat to do: the same list on the cat and in the tray. */
+function catActions(): MenuItemConstructorOptions[] {
+  const friends = friendCodes()
+  const none: MenuItemConstructorOptions[] = [{ label: 'No friends yet', enabled: false }]
+  return [
+    { label: 'Come here', click: comeHere },
+    { label: 'Sit and stay', click: () => toWorld({ type: 'catSit' }) },
+    { label: 'Pet', click: () => toWorld({ type: 'catPet' }) },
+    {
+      label: 'Sleep now',
+      click: () => {
+        catAsleep = true
+        toWorld({ type: 'catSleep' })
+      }
+    },
+    { type: 'separator' },
+    {
+      label: 'Send a sign to',
+      submenu: friends.length
+        ? friends.map((c) => ({
+            label: c,
+            submenu: SIGNS.map((sign) => ({ label: SIGN_TEXT[sign], click: () => sayTo(c, sign) }))
+          }))
+        : none
+    },
+    {
+      label: 'Send your cat to visit',
+      submenu: friends.length ? friends.map((c) => ({ label: c, click: () => void sendCat(c) })) : none
+    },
+    {
+      label: 'Remind me',
+      submenu: PRESETS.map((p) => ({
+        label: p.text,
+        submenu: [10, 30, 60].map((m) => ({ label: `in ${m} minutes`, click: () => remindOnce(p.text, m) }))
+      }))
+    }
+  ]
 }
 
 function buildTrayMenu(): void {
@@ -487,18 +595,6 @@ function buildTrayMenu(): void {
   const s = settings()
   const d = dnd()
   tray.setToolTip(`${s.catName} (${APP_NAME}): ${stateText()}\n${connectionLine()}`)
-  const simulated: MenuItemConstructorOptions[] = relay
-    ? []
-    : [
-        { type: 'separator' },
-        {
-          label: 'Try it: a friend visits you (simulated)',
-          click: () => {
-            const r = friendVisits(settings().friends[0]?.code ?? DEMO_FRIEND)
-            if (r !== 'ok') notify(r)
-          }
-        }
-      ]
   const items: MenuItemConstructorOptions[] = [
     { label: `Open ${APP_NAME}`, click: openSettings },
     { type: 'separator' },
@@ -530,16 +626,13 @@ function buildTrayMenu(): void {
       click: (m) => update({ ...settings(), doNotDisturb: m.checked })
     },
     { type: 'separator' },
+    ...catActions(),
     {
-      label: 'Send your cat to a friend',
-      submenu: friendCodes().length
-        ? friendCodes().map((c) => ({
-            label: `${c}${relay && !transport.isOnline(c) ? ' (offline)' : ''}`,
-            click: () => void sendCat(c)
-          }))
-        : [{ label: 'No friends yet', enabled: false }]
+      label: 'Steer with Ctrl+Alt+arrows',
+      type: 'checkbox',
+      checked: s.hotkeys,
+      click: (m) => update({ ...settings(), hotkeys: m.checked })
     },
-    ...simulated,
     { type: 'separator' },
     { label: 'Quit', click: () => app.quit() }
   ]
@@ -624,6 +717,21 @@ function startFriends(): void {
     relay.onStatus(() => pushRelay())
     relay.onFriends(() => pushRelay())
     transport = relay
+  } else if (!CHECK_RUN) {
+    relay = new SupabaseTransport({
+      url: __STRAY_SUPABASE_URL__,
+      publishableKey: __STRAY_SUPABASE_KEY__,
+      storage: sessionStorage(app.getPath('userData')),
+      clock: realClock,
+      rnd: Math.random,
+      log: (t) => log.log(t),
+      onCode: (code) => {
+        if (settings().relayCode !== code) store.save({ ...settings(), relayCode: code })
+      }
+    })
+    relay.onStatus(() => pushRelay())
+    relay.onFriends(() => pushRelay())
+    transport = relay
   } else transport = sim
   log.log(`friends source: ${transport.kind}`)
   session = new FriendsSession({
@@ -636,9 +744,11 @@ function startFriends(): void {
     consent,
     flags: () => ({ paused, hidden: hiddenNow() }),
     world: toWorld,
-    notify,
+    // what the friends layer has to say (came home, no answer) is visible on screen already
+    notify: (t) => log.log(`friends: ${t}`),
     log: (t) => log.log(`friends: ${t}`),
-    onLoot: (item, from) => update(addLoot(settings(), item, from, Date.now()))
+    onLoot: (item, from) => update(addLoot(settings(), item, from, Date.now())),
+    onReply
   })
   session.start()
   void transport.connect(me())
@@ -738,6 +848,11 @@ function registerIpc(): void {
       catAsleep = we.asleep
       return
     }
+    if (we.type === 'reminder') {
+      showing = null
+      update({ ...settings(), reminders: answerReminder(settings().reminders, we.id, we.action, Date.now()) })
+      return
+    }
     log.log(`world: ${JSON.stringify(we)}`)
     session.onWorldEvent(we)
   })
@@ -757,7 +872,6 @@ function registerIpc(): void {
       privacyDetail: PRIVACY_DETAIL,
       license: LICENSE_LINE,
       transport: transport.kind,
-      demoFriend: DEMO_FRIEND,
       dataDir: app.getPath('userData'),
       packaged: app.isPackaged
     },
@@ -819,6 +933,8 @@ function registerIpc(): void {
       })
       return { ok: false, message: '' }
     }
+    // a link opened as the app starts has to wait for the connection
+    for (let i = 0; i < 40 && relay && relay.status.state !== 'connected'; i++) await sleep(500)
     const res = await addFriendCode(code, CH.inviteAnswer)
     log.log(`invite answered yes: ${res.ok ? 'ok' : res.reason}`)
     return { ok: res.ok, message: addFriendMessage(res, relay !== null) }
@@ -845,7 +961,10 @@ function registerIpc(): void {
     return 'ok'
   })
   handlePage('settings', CH.friendsVisit, (arg) => sendCat(parseCodeArg(arg) ?? bad(CH.friendsVisit)))
-  handlePage('settings', CH.friendsSimulate, (arg) => friendVisits(parseCodeArg(arg) ?? bad(CH.friendsSimulate)))
+  handlePage('settings', CH.friendsSign, (arg) => {
+    const a = parseSignArg(arg) ?? bad(CH.friendsSign)
+    return sayTo(a.code, a.sign)
+  })
   handlePage('settings', CH.friendsAllowVisits, (arg) => {
     const p = parsePrefs(arg) ?? bad(CH.friendsAllowVisits)
     update(setAllowVisits(settings(), p.code, p.allowVisits))
@@ -898,18 +1017,9 @@ function showCatMenu(): void {
     log.log('cat menu requested')
     return
   }
-  Menu.buildFromTemplate([
-    { label: 'Pet', click: () => toWorld({ type: 'catPet' }) },
-    {
-      label: 'Sleep now',
-      click: () => {
-        catAsleep = true
-        toWorld({ type: 'catSleep' })
-      }
-    },
-    { type: 'separator' },
-    { label: 'Settings', click: openSettings }
-  ]).popup({ window: overlay })
+  Menu.buildFromTemplate([...catActions(), { type: 'separator' }, { label: 'Settings', click: openSettings }]).popup({
+    window: overlay
+  })
 }
 
 /** Reset my cat / Delete all my data, after the in-window confirmation. */
@@ -940,6 +1050,7 @@ async function relayBlock(code: string): Promise<void> {
 }
 
 function cleanup(): void {
+  globalShortcut.unregisterAll()
   for (const i of intervals) clearInterval(i)
   intervals.length = 0
   session?.stop()
@@ -989,6 +1100,8 @@ async function boot(): Promise<void> {
   )
   intervals.push(setInterval(checkBounds, 30_000))
   intervals.push(setInterval(() => tickQuiet(), 20_000))
+  intervals.push(setInterval(tickReminders, 5_000))
+  applyHotkeys()
   booted = true
   if (!settings().introDone) openIntro()
   // a link the app was started with (Windows passes it as an argument), or one that came in during startup
@@ -1137,6 +1250,18 @@ async function captureWindows(sfx: string): Promise<void> {
     await settingsWin!.webContents.executeJavaScript(`window.__showTab(${JSON.stringify(tab)})`)
     await sleep(500)
     await shot(settingsWin!, `settings-${tab}${sfx}`, undefined, false)
+    if (tab === 'friends') {
+      await settingsWin!.webContents.executeJavaScript("document.querySelector('.send-sign')?.click()")
+      await sleep(300)
+      await shot(settingsWin!, `settings-friends-signs${sfx}`, undefined, false)
+    }
+    if (tab === 'preferences') {
+      await settingsWin!.webContents.executeJavaScript(
+        "document.getElementById('reminderList').previousElementSibling.previousElementSibling.scrollIntoView()"
+      )
+      await sleep(300)
+      await shot(settingsWin!, `settings-reminders${sfx}`, undefined, false)
+    }
     if (tab === 'preferences') {
       await settingsWin!.webContents.executeJavaScript(
         "document.getElementById('quietBox').scrollIntoView({ block: 'center' })"
@@ -1161,7 +1286,7 @@ async function captureWindows(sfx: string): Promise<void> {
   await sleep(500)
   await shot(settingsWin!, `settings-friends-reconnecting${sfx}`, undefined, false)
   log.log(`capture: tray tooltip while offline: ${JSON.stringify(connectionLine())}`)
-  update({ ...settings(), friendsSource: 'simulator', relayAddress: '127.0.0.1:8787' })
+  update({ ...settings(), friendsSource: 'supabase', relayAddress: '127.0.0.1:8787' })
   settingsWin!.destroy()
   settingsWin = null
 }
@@ -1169,7 +1294,7 @@ async function captureWindows(sfx: string): Promise<void> {
 async function runCapture(): Promise<void> {
   mkdirSync(CAPTURE_DIR, { recursive: true })
   while (!overlayReady) await sleep(100)
-  update({ ...settings(), hidden: false, wander: true, friendsSource: 'simulator' })
+  update({ ...settings(), hidden: false, wander: true })
   await sleep(3000)
   await shot(overlay!, 'overlay-idle-full')
   await closeUp('overlay-idle')
@@ -1185,6 +1310,18 @@ async function runCapture(): Promise<void> {
     app.quit()
     return
   }
+  // a friend's sign, then a reminder your own cat holds
+  sim.startIncomingSign(DEMO_FRIEND)
+  await sleep(9000)
+  await shot(overlay!, 'sign-from-friend')
+  toWorld({
+    type: 'homeSign',
+    sign: { id: 'water', title: 'drink water', sub: 'Biscuit says', buttons: REMINDER_BUTTONS, ms: null }
+  })
+  await sleep(9000)
+  await shot(overlay!, 'reminder')
+  toWorld({ type: 'clearHomeSign', id: 'water' })
+
   await captureWindows('')
 
   // a friend visits: paw prints, a knock, a theft
@@ -1290,7 +1427,7 @@ async function runSelftest(): Promise<void> {
     log.log(`SELFTEST ${pass === null ? 'INFO' : pass ? 'PASS' : 'FAIL'} ${check}: ${detail}`)
   }
   while (!overlayReady) await sleep(100)
-  update({ ...settings(), hidden: false, friendsSource: 'simulator' })
+  update({ ...settings(), hidden: false })
   await sleep(3000)
   const o = overlay!
   const b = o.getBounds()

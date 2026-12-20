@@ -849,3 +849,76 @@ body.invite footer {
     animation: none !important;
   }
 }
+
+/* ---------- signs, on a friend's row ---------- */
+#friendList li {
+  flex-wrap: wrap;
+}
+#friendList .signs {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 0 4px;
+}
+#friendList .signs button {
+  border-radius: 999px;
+}
+#friendList .signs button:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+/* ---------- a reminder of your own ---------- */
+.remind {
+  display: grid;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 12px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+}
+.remind input#reminderText {
+  width: 100%;
+}
+.remind-when {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.remind-when input#reminderMin {
+  width: 72px;
+}
+.remind-when .again {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+}
+.remind-when button {
+  margin-left: auto;
+}
+
+/* who and what on their own lines, the buttons together underneath */
+#friendList li .tag {
+  flex: 1 1 100%;
+}
+#friendList .signs {
+  order: 1;
+}
+.remind-when .again input {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.remind-when .again {
+  white-space: nowrap;
+}
+#friendList .signs button {
+  border: 1px solid var(--line-strong);
+  padding: 4px 12px;
+}

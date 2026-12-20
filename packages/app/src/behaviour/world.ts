@@ -3,12 +3,16 @@
 // the state that comes out; the friends session only sends WorldCommands and reads WorldEvents.
 
 import type { AnimTable, Dir } from '../core/manifest'
-import type { AccessoryId, CoatId, ItemId, PrintId } from '@stray/protocol'
+import type { AccessoryId, CoatId, ItemId, PrintId, ReplyId, SignId } from '@stray/protocol'
+import { newCourier, sendOff, stepCourier, type Courier, type CourierLook, type HomeSign } from './notes'
 import {
+  catDrag,
+  catGoto,
   catLeave,
   catMakeWay,
   catPet,
   catReturn,
+  catSit,
   catSleepNow,
   catVisible,
   catWake,
@@ -83,6 +87,10 @@ export interface WorldState {
   t: number
   /** paw prints left during the current visit (capped) */
   pawsThisVisit: number
+  /** a friend's cat holding a sign */
+  courier: Courier | null
+  /** a sign your own cat is holding: a reminder, or an answer that came back */
+  homeSign: HomeSign | null
 }
 
 export type WorldCommand =
@@ -95,8 +103,18 @@ export type WorldCommand =
   | { type: 'catReturn'; item: ItemId | null; shooed: boolean }
   | { type: 'catPet' }
   | { type: 'catSleep' }
+  | { type: 'signArrive'; id: string; sign: SignId; look: CourierLook }
+  | { type: 'homeSign'; sign: HomeSign }
+  | { type: 'clearHomeSign'; id: string }
+  /** x in percent of the screen */
+  | { type: 'catCome'; x: number }
+  | { type: 'catStep'; dir: Dir }
+  | { type: 'catSit' }
+  | { type: 'catDrag'; x: number }
 
 export type WorldEvent =
+  | { type: 'signReply'; id: string; reply: ReplyId }
+  | { type: 'reminder'; id: string; action: 'done' | 'snooze' }
   | { type: 'shooed' }
   | { type: 'guestGone'; carrying: ItemId | null }
   | { type: 'catAway' }
@@ -109,6 +127,8 @@ export interface WorldInput {
   clickCat: boolean
   clickVisitor: boolean
   clickItem: number | null
+  /** a button under a sign: a reply to a friend, or done/snooze on a reminder */
+  clickSign: { owner: 'courier' | 'home'; key: string } | null
 }
 
 export interface WorldEnv {
@@ -143,7 +163,8 @@ export const NO_INPUT: WorldInput = {
   cursorMoved: false,
   clickCat: false,
   clickVisitor: false,
-  clickItem: null
+  clickItem: null,
+  clickSign: null
 }
 
 export function initialWorld(env: WorldEnv): WorldState {
@@ -158,7 +179,9 @@ export function initialWorld(env: WorldEnv): WorldState {
     zzzMs: 0,
     lastExit: 'right',
     t: 0,
-    pawsThisVisit: 0
+    pawsThisVisit: 0,
+    courier: null,
+    homeSign: null
   }
 }
 
@@ -196,6 +219,10 @@ function visitorCenter(w: WorldState, env: WorldEnv): number | null {
   if (!v || v.phase === 'gone' || v.phase === 'leave' || v.phase === 'bolt') return null
   if (v.x < -env.size / 2 || v.x > env.width - env.size / 2) return null
   return v.x + env.size / 2
+}
+
+function courierCenter(w: WorldState, env: WorldEnv): number | null {
+  return w.courier?.phase === 'hold' ? w.courier.x + env.size / 2 : null
 }
 
 function vEnv(w: WorldState, env: WorldEnv): VisitorEnv {
@@ -339,6 +366,43 @@ export function applyCommand(prev: WorldState, cmd: WorldCommand, env: WorldEnv)
       w.cat = next
       return w
     }
+    case 'signArrive': {
+      // one sign at a time: a new one waits for nobody, the older cat just leaves with it
+      const centre = w.cat.mode === 'away' ? env.width / 2 : w.cat.x + env.size / 2
+      w.courier = newCourier(cmd.id, cmd.sign, cmd.look, env.width, env.size, centre)
+      w.cat = catWake(w.cat)
+      return w
+    }
+    case 'homeSign': {
+      if (w.cat.mode === 'away' || w.cat.mode === 'leave') return prev
+      w.homeSign = cmd.sign
+      w.cat = catWake(w.cat)
+      w.cat = cmd.sign.ms === null ? catGoto(w.cat, env, env.width / 2 - env.size / 2) : catSit(w.cat)
+      return w
+    }
+    case 'clearHomeSign': {
+      if (w.homeSign?.id !== cmd.id) return prev
+      w.homeSign = null
+      return w
+    }
+    case 'catCome': {
+      w.cat = catGoto(catWake(w.cat), env, (cmd.x / 100) * env.width - env.size / 2)
+      return w
+    }
+    case 'catStep': {
+      const step = env.size * 1.5 * (cmd.dir === 'left' ? -1 : 1)
+      const from = w.cat.mode === 'walk' ? w.cat.targetX : w.cat.x
+      w.cat = catGoto(catWake(w.cat), env, from + step)
+      return w
+    }
+    case 'catSit': {
+      w.cat = catSit(catWake(w.cat))
+      return w
+    }
+    case 'catDrag': {
+      w.cat = catDrag(catWake(w.cat), env, cmd.x - env.size / 2)
+      return w
+    }
     case 'catReturn': {
       if (w.cat.mode !== 'away') return prev
       w.cat = catReturn(w.cat, env, cmd.item, w.lastExit)
@@ -395,10 +459,29 @@ export function stepWorld(
   const cr = stepCat(
     w.cat,
     { cursor: input.cursor, cursorMoved: input.cursorMoved, click: input.clickCat },
-    { ...env, blockX: visitorCenter(w, env) },
+    { ...env, blockX: visitorCenter(w, env) ?? courierCenter(w, env) },
     dt
   )
   w.cat = cr.state
+  // signs
+  if (input.clickSign?.owner === 'courier' && w.courier && w.courier.phase !== 'out') {
+    events.push({ type: 'signReply', id: w.courier.id, reply: input.clickSign.key as ReplyId })
+    addFx(w, { kind: 'heart', x: w.courier.x + env.size / 2, y: env.size * 0.8, dir: 'right' })
+    w.courier = sendOff(w.courier, env.width, env.size)
+  }
+  if (w.courier) w.courier = stepCourier(w.courier, env.width, env.size, dt)
+  if (w.homeSign) {
+    const held = w.homeSign
+    if (input.clickSign?.owner === 'home') {
+      const action = input.clickSign.key === 'snooze' ? 'snooze' : 'done'
+      events.push({ type: 'reminder', id: held.id, action })
+      w.homeSign = null
+    } else if (held.ms !== null) {
+      w.homeSign = held.ms > dt ? { ...held, ms: held.ms - dt } : null
+    }
+    // it stays put while it holds a sign
+    if (w.homeSign && (w.cat.mode === 'sit' || w.cat.mode === 'rest')) w.cat = { ...w.cat, modeT: 0, boredMs: 0 }
+  }
   for (const ev of cr.events) {
     if (ev.type === 'slept') events.push({ type: 'catSleep', asleep: true })
     if (ev.type === 'woke') events.push({ type: 'catSleep', asleep: false })
@@ -534,6 +617,7 @@ export function stepWorld(
 /** True while a cat or an item moves (the renderer then ticks at the movement rate). Effects are timed by the renderer. */
 export function isMoving(w: WorldState): boolean {
   const c = w.cat.mode
+  if (w.courier && w.courier.phase !== 'hold') return true
   if (c === 'walk' || c === 'leave' || c === 'return') return true
   if (w.visitor && w.visitor.phase !== 'pause' && w.visitor.phase !== 'gone' && w.visitor.phase !== 'pickup')
     return true

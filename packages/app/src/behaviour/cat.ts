@@ -102,7 +102,8 @@ export const CAT = {
   napMinMs: 30_000,
   napMaxMs: 90_000,
   minGap: 0.85, // sizes between the two cats' centres
-  calmMs: 12_000 // after staring or swiping the cat ignores the pointer for this long
+  calmMs: 12_000, // after staring or swiping the cat ignores the pointer for this long
+  holdMs: 60_000 // told to sit: it stays this long
 } as const
 
 /** What a sitting cat does when its pause is over (weights, in order). */
@@ -457,6 +458,34 @@ export function catVisible(s: CatState): boolean {
 export function catPet(s: CatState): CatState {
   if (s.mode === 'leave' || s.mode === 'away' || s.mode === 'return' || s.mode === 'plop' || s.mode === 'drop') return s
   return { ...enter(s, 'sit', 'idle'), boredMs: 0, pauseMs: CAT.sitMaxMs, calmMs: CAT.calmMs }
+}
+
+/** Away, on the way out or in, or busy dropping loot: not the moment to take orders. */
+function busy(s: CatState): boolean {
+  return s.mode === 'leave' || s.mode === 'away' || s.mode === 'return' || s.mode === 'plop' || s.mode === 'drop'
+}
+
+/** Command: walk to x (you called it, or are steering it). It ignores the pointer on the way. */
+export function catGoto(s: CatState, env: CatEnv, x: number): CatState {
+  if (busy(s)) return s
+  const targetX = Math.round(Math.min(Math.max(x, 0), maxX(env)))
+  const base = { ...s, targetX, napAfter: false, boredMs: 0, calmMs: CAT.calmMs }
+  if (Math.abs(targetX - s.x) < 1) return sitDown(base, env)
+  return enter({ ...base, dir: targetX < s.x ? 'left' : 'right' }, 'walk', 'walk')
+}
+
+/** Command: sit where you are and stay a while. */
+export function catSit(s: CatState): CatState {
+  if (busy(s)) return s
+  return { ...enter(s, 'sit', 'idle'), napAfter: false, boredMs: 0, pauseMs: CAT.holdMs, calmMs: CAT.calmMs }
+}
+
+/** You picked the cat up and are carrying it along the floor. */
+export function catDrag(s: CatState, env: CatEnv, x: number): CatState {
+  if (busy(s)) return s
+  const to = Math.min(Math.max(x, 0), maxX(env))
+  const dir: Dir = to < s.x - 0.5 ? 'left' : to > s.x + 0.5 ? 'right' : s.dir
+  return { ...catSit(s), x: to, dir }
 }
 
 /** Command: go to sleep now (the menu, or quiet hours). Only a cat that is at home and not busy. */

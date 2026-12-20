@@ -27,7 +27,7 @@ There is one list of coats, accessories and items, in `packages/protocol/src/whi
 - Click-through: the strip ignores the mouse (`setIgnoreMouseEvents(true, { forward: true })`) except while the pointer is over an opaque pixel of a cat or an item. The renderer reads the sprite alpha to decide.
 - Pages are served from an `app://` scheme limited to `static/`, `dist/` and `assets/`, so sprite alpha can be read for hit tests without `file://`.
 - `src/behaviour/` is the brain: `cat.ts` (home cat), `visitor.ts` (visiting cat), `world.ts` (items, effects, both cats). It is pure TypeScript without Electron or the DOM. Each machine is `step(state, input, env, dt)` and returns the next state and events. Randomness comes from `env.rnd`, so a seed gives the same run, and animation lengths come from the sprite manifests, never from code. Distances are measured in cat sizes, so the cat behaves the same at 96, 144 and 192 px.
-- `src/friends/` is the friends layer: `session.ts` (visit rules and receive-side limits), `transport.ts` (the `FriendsTransport` interface), `simulator.ts` (a pretend friend), `relay/transport.ts` (the relay client wrapped as a transport), `autoVisits.ts`, `invite.ts` (the `stray://add/<code>` parser).
+- `src/friends/` is the friends layer: `session.ts` (visit rules and receive-side limits), `transport.ts` (the `FriendsTransport` interface), `simulator.ts` (a scripted friend used only by tests and screenshot runs), `relay/transport.ts` (the relay client wrapped as a transport), `autoVisits.ts`, `invite.ts` (the `stray://add/<code>` parser).
 
 ### Home cat
 
@@ -81,11 +81,11 @@ Refusals on the host: not a friend, blocked, that friend's Visits switch off, or
 
 ### Transports
 
-- **LocalSimulator** plays a pretend friend on the same machine. It emits raw broadcasts, so the session's validation runs on every message. It is the default friends source, and the app opens no network connection with it.
+- **LocalSimulator** is a test fixture. It emits raw broadcasts, so the session's validation runs on every message. Only tests and the `--selftest` and `--capture` runs use it; a person using the app cannot select it.
 - **RelayTransport** connects to a relay over WebSocket with the client from `@stray/relay/client`. It sends `hello` (resuming the stored identity), `pet.upsert` (which returns the friend code) and `friend.list`, then waits. On close it reconnects with backoff from 1 s up to 60 s with jitter; `rate_limited` waits 60 s; `bad_token` stops with "failed". The session speaks friend codes and the relay speaks user ids; the transport maps them from `friend.list` and drops anything from a user that is not an accepted friend. Friend requests are explicit: Settings, Friends lists incoming requests with Accept and Decline.
 - **Supabase.** `src/friends/supabase.ts` is a stub: every call throws "not configured". The SQL in `packages/protocol/supabase/migrations/001_friends.sql` is a design that has not been run against a database. See [the protocol README](../packages/protocol/README.md).
 
-With "Auto visits" on (the default), a pretend friend drops in every 3 to 8 minutes in simulator mode, and in both modes the cat visits a random online friend every 6 to 12 minutes, never while it sleeps, a visit is on, or the app is paused.
+With "Auto visits" on (the default), the cat visits a random online friend every 6 to 12 minutes, never while it sleeps, a visit is on, or the app is paused.
 
 ## Art pipeline
 

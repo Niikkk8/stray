@@ -90,6 +90,7 @@
   "dependencies": {
     "@stray/protocol": "0.1.0",
     "@stray/relay": "0.1.0",
+    "@supabase/supabase-js": "2.120.1",
     "ws": "8.23.4"
   }
 }

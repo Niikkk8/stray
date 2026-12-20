@@ -30,6 +30,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run dist
+        env:
+          # public by design: the project address and its publishable key, set as repository variables
+          STRAY_SUPABASE_URL: ${{ vars.STRAY_SUPABASE_URL }}
+          STRAY_SUPABASE_PUBLISHABLE_KEY: ${{ vars.STRAY_SUPABASE_PUBLISHABLE_KEY }}
       - name: Checksums and release notes
         shell: pwsh
         env:

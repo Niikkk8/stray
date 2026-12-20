@@ -3,7 +3,7 @@
 // Rules for every parser: unknown keys reject the whole payload, types and ranges are checked,
 // strings and arrays are bounded. A parser never throws; it returns null for "reject".
 
-import { ITEMS, isOneOf, normalizeCode, type ItemId } from '@stray/protocol'
+import { ITEMS, REPLIES, SIGNS, isOneOf, normalizeCode, type ItemId, type SignId } from '@stray/protocol'
 import type { WorldEvent } from '../behaviour/world'
 import {
   FRIEND_ACTIONS,
@@ -21,6 +21,7 @@ import {
   type ReportReason,
   type Settings
 } from '../settings/schema'
+import { MAX_REMINDERS, parseReminders } from '../settings/reminders'
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype
@@ -54,6 +55,12 @@ export function parseWorldEvent(v: unknown): WorldEvent | null {
       return onlyKeys(v, ['type', 'asleep']) && typeof v.asleep === 'boolean'
         ? { type: 'catSleep', asleep: v.asleep }
         : null
+    case 'signReply':
+      if (!onlyKeys(v, ['type', 'id', 'reply']) || typeof v.id !== 'string' || v.id.length > 64) return null
+      return isOneOf(REPLIES, v.reply) ? { type: 'signReply', id: v.id, reply: v.reply } : null
+    case 'reminder':
+      if (!onlyKeys(v, ['type', 'id', 'action']) || typeof v.id !== 'string' || v.id.length > 64) return null
+      return v.action === 'done' || v.action === 'snooze' ? { type: 'reminder', id: v.id, action: v.action } : null
     default:
       return null
   }
@@ -97,10 +104,14 @@ export function parseSettingsPatch(v: unknown): Partial<Settings> | null {
         if (!isOneOf(QUIET_MODES, x)) return null
         break
       case 'friendsSource':
-        if (x !== 'simulator' && x !== 'relay') return null
+        if (x !== 'relay' && x !== 'supabase') return null
         break
       case 'relayAddress':
         if (typeof x !== 'string' || x.length > 300 || parseAddress(x) === null) return null
+        break
+      case 'reminders':
+        // every entry must be good: a page that sends junk gets nothing changed
+        if (!Array.isArray(x) || x.length > MAX_REMINDERS || parseReminders(x).length !== x.length) return null
         break
       default: // the boolean switches
         if (typeof x !== 'boolean') return null
@@ -108,6 +119,12 @@ export function parseSettingsPatch(v: unknown): Partial<Settings> | null {
     out[k] = x
   }
   return out as Partial<Settings>
+}
+
+export function parseSignArg(v: unknown): { code: string; sign: SignId } | null {
+  if (!isObj(v) || !onlyKeys(v, ['code', 'sign'])) return null
+  const code = parseCodeArg(v.code)
+  return code && isOneOf(SIGNS, v.sign) ? { code, sign: v.sign } : null
 }
 
 interface RespondArg {

@@ -37,7 +37,7 @@ async function addTyped(): Promise<boolean> {
   const input = $<HTMLInputElement>('addCode')
   if (input.value.trim() === '') return true
   const res = await api.addFriend(input.value)
-  $('addMsg').textContent = addFriendMessage(res, s.friendsSource === 'relay')
+  $('addMsg').textContent = addFriendMessage(res, true)
   if (res.ok) {
     input.value = ''
     return true
@@ -54,16 +54,38 @@ async function finish(): Promise<void> {
   await api.done()
 }
 
-function copy(id: string, text: string | null, label: string, said: string): void {
-  $(id).addEventListener('click', () => {
-    if (!text) return
-    void navigator.clipboard.writeText(text)
+function copy(id: string, text: () => string | null, label: string, said: string): void {
+  $(id).addEventListener('click', async () => {
+    const v = text()
+    if (!v) return
+    try {
+      await navigator.clipboard.writeText(v)
+    } catch {
+      $('copyMsg').textContent = `Could not copy. Type it instead: ${v}`
+      return
+    }
     $(id).textContent = 'Copied'
     $('copyMsg').textContent = said
     setTimeout(() => {
       $(id).textContent = label
     }, 1500)
   })
+}
+
+/** The code arrives from the server a moment after the window opens. */
+function showCode(): void {
+  $('myCode').textContent = st.code ?? 'Getting your code...'
+  $('myCode').classList.toggle('pending', !st.code)
+  $<HTMLButtonElement>('copy').disabled = !st.code
+  $<HTMLButtonElement>('copyLink').disabled = !st.code
+}
+
+async function waitForCode(): Promise<void> {
+  for (let i = 0; i < 60 && !st.code; i++) {
+    await new Promise((r) => setTimeout(r, 500))
+    st = await api.get()
+  }
+  showCode()
 }
 
 async function main(): Promise<void> {
@@ -73,19 +95,15 @@ async function main(): Promise<void> {
   document.title = `Welcome to ${st.appName}`
   customise = await mountCustomise($('customiseRoot'), { settings: () => s, save })
 
-  $('myCode').textContent = st.code ?? 'Waiting for a code'
-  $('myCode').classList.toggle('pending', !st.code)
-  copy('copy', st.code, 'Copy code', 'Code copied. Send it to a friend.')
+  showCode()
+  copy('copy', () => st.code, 'Copy code', 'Code copied. Send it to a friend.')
   copy(
     'copyLink',
-    st.link ?? (st.code ? inviteLink(st.code) : null),
+    () => st.link ?? (st.code ? inviteLink(st.code) : null),
     'Copy invite link',
     'Link copied. Your friend opens it and is asked to add you.'
   )
-  if (!st.code) {
-    $<HTMLButtonElement>('copy').disabled = true
-    $<HTMLButtonElement>('copyLink').disabled = true
-  }
+  void waitForCode()
   const login = $<HTMLInputElement>('login')
   login.checked = s.startWithWindows
   login.addEventListener('change', () => void save({ startWithWindows: login.checked }))

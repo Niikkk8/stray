@@ -6,6 +6,8 @@
 import {
   ACCESSORIES,
   COATS,
+  REPLIES,
+  SIGNS,
   codeLabel,
   encodeVisitMessage,
   hashString,
@@ -36,6 +38,7 @@ export const SIM_GUEST_SCRIPT = {
 } as const
 
 const SIM_HOST_ANSWER_MS = 700
+export const SIM_REPLY_MS = 2500
 const SIM_HOST_SHOO_DELAY_MS = 1500
 
 /** Same code -> same fake friend: id, name and look. */
@@ -133,10 +136,29 @@ export class LocalSimulator implements FriendsTransport {
     return visitId
   }
 
+  /** A fake friend sends you a sign. */
+  startIncomingSign(fromCode: string): boolean {
+    if (!this.me) return false
+    const f = fakeFriend(fromCode)
+    const sign = SIGNS[Math.floor(this.opts.rnd() * SIGNS.length)] ?? 'break'
+    const visitId = `sim-s${(++this.n).toString(36)}-${hashString(fromCode + this.clock.now()).toString(36)}`
+    this.emit(fromCode, { type: 'sign', visitId, sign, name: f.name, appearance: f.appearance })
+    return true
+  }
+
   /** Messages you send to a friend arrive here. */
   sendVisit(toCode: string, msg: VisitMessage): void {
     this.received.push({ to: toCode, msg })
     if (!this.me) return
+    if (msg.type === 'sign') {
+      if (this.opts.silent) return
+      this.clock.setTimeout(() => {
+        const reply = REPLIES[Math.floor(this.opts.rnd() * REPLIES.length)] ?? 'yes'
+        this.emit(toCode, { type: 'reply', visitId: msg.visitId, reply })
+      }, SIM_REPLY_MS)
+      return
+    }
+    if (msg.type === 'reply') return
     // --- the friend is your guest ---
     const g = this.guest
     if (g && msg.visitId === g.visitId && toCode === g.code) {

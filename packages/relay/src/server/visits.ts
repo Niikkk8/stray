@@ -3,6 +3,9 @@ import type { VisitMessage } from '@stray/protocol'
 import type { ErrorCode } from '@stray/protocol'
 import type { RelayConfig } from './config.js'
 
+/** Signs plus replies one person may send in a minute. */
+export const SIGNS_PER_MIN = 10
+
 interface Visit {
   id: string
   guest: string
@@ -23,6 +26,8 @@ type VisitCheck = { ok: true } | { ok: false; error: ErrorCode }
  */
 export class VisitTracker {
   private visits = new Map<string, Visit>()
+  /** times of recent signs and replies, per sender */
+  private signs = new Map<string, number[]>()
   constructor(private cfg: RelayConfig) {}
 
   private get(id: string): Visit | undefined {
@@ -65,6 +70,14 @@ export class VisitTracker {
         shooed: false,
         mess: 0
       })
+      return { ok: true }
+    }
+
+    // signs and their replies stand alone: friendship is checked by the caller, only the rate is checked here
+    if (m.type === 'sign' || m.type === 'reply') {
+      const recent = (this.signs.get(sender) ?? []).filter((t) => now - t < 60_000)
+      if (recent.length >= SIGNS_PER_MIN) return fail('rate_limited')
+      this.signs.set(sender, [...recent, now])
       return { ok: true }
     }
 
@@ -121,6 +134,8 @@ export class VisitTracker {
 
   sweep(): void {
     for (const id of [...this.visits.keys()]) this.get(id)
+    const now = this.cfg.clock()
+    for (const [uid, times] of this.signs) if (times.every((t) => now - t >= 60_000)) this.signs.delete(uid)
   }
 
   size(): number {

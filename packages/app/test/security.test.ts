@@ -14,7 +14,8 @@ import {
   requestAllowed,
   resolveAppPath,
   secureWebPreferences,
-  settingsWindowOptions
+  settingsWindowOptions,
+  allowedPermission
 } from '../src/main/policy'
 
 const APP = resolve(__dirname, '..', '..')
@@ -262,8 +263,15 @@ test('the security module denies permissions and navigation, windows, and webvie
   ]) {
     assert.ok(t.includes(needle), needle)
   }
-  assert.ok(/setPermissionRequestHandler\([\s\S]*?cb\(false\)/.test(t))
-  assert.ok(/setPermissionCheckHandler\(\(\) => false\)/.test(t))
+  // both handlers ask the one rule, and nothing else is granted
+  assert.ok(/setPermissionRequestHandler\([\s\S]*?cb\(ok\)/.test(t))
+  assert.ok(t.includes('allowedPermission(permission)'))
+})
+
+test('the only permission is writing plain text to the clipboard', () => {
+  assert.equal(allowedPermission('clipboard-sanitized-write'), true)
+  for (const p of ['clipboard-read', 'media', 'geolocation', 'notifications', 'fileSystem', 'openExternal', ''])
+    assert.equal(allowedPermission(p), false, p)
 })
 
 test('every IPC handler checks its sender and no channel is registered without one', () => {

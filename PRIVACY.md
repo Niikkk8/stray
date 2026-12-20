@@ -6,7 +6,7 @@ Stray is a desktop pet. It does not look at what you do on your computer, and it
 
 - It takes no screenshots and reads no window titles, files, clipboard or keystrokes. The cat reacts to the pointer position only.
 - It sends no telemetry, usage statistics or crash reports. There is no update check and no other background network call.
-- It opens no network connection at all unless you choose a relay (below).
+- It connects to one friends service (below), for your friend code and your friends’ visits. It writes your code or invite link to the clipboard when you click Copy, and never reads it.
 
 ## What is stored on your computer
 
@@ -21,14 +21,17 @@ If "Start with Windows" is on, Windows keeps a login item for Stray. If you inst
 
 ## What can leave your computer
 
-By default friends are simulated on your own computer and nothing is sent anywhere.
+Stray connects on first launch, so you have a friend code straight away. The app signs in to a Supabase project anonymously (no email, no password, no name of yours) and keeps that sign-in in an encrypted file in its data folder. The project stores your cat's name, look, level and friend code, your friendships and blocks, and the times of friend requests for two days. Signs and visits pass through private channels that only you and that friend can use, and are not stored by the app. Supabase, as the host, can see your IP address and the time of connections.
 
-If you set Settings, Friends, "Friends source" to a relay, the app opens a WebSocket to the address you entered (default `127.0.0.1:8787`, which is your own machine) and sends:
+If instead you choose your own friends server (Settings, Friends, Advanced), the app opens a WebSocket to the address you entered (default `127.0.0.1:8787`, which is your own machine) and sends:
 
 - on connecting: a request for an identity, or your stored relay user id and token to resume it;
 - your cat's name (up to 24 characters), its look (coat, pattern, eyes, accessory, as fixed ids), and a level number;
 - friend requests, accepts, declines, removals and blocks, each naming a friend code or relay user id;
 - while visiting or being visited: visit messages made of fixed ids and numbers (visit id, item id, print kind, positions as percentages of the screen) and your cat's name.
+- when you send a sign or answer one: the sign or answer as a fixed id, and, with a sign, your cat's name and look.
+
+Reminders, including the words you type for them, stay in the settings file on your computer and are never sent.
 
 A friend sees your cat's name and look, and that you are online. A friend you block no longer receives anything from you.
 

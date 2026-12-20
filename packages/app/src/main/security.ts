@@ -4,7 +4,7 @@
 // docs/security.md lists which item each line answers.
 
 import type { App, IpcMainEvent, IpcMainInvokeEvent, Session, WebContents } from 'electron'
-import { isPageUrl, requestAllowed, type Page } from './policy'
+import { allowedPermission, isPageUrl, requestAllowed, type Page } from './policy'
 
 type Sender = IpcMainEvent | IpcMainInvokeEvent
 
@@ -19,13 +19,14 @@ export function senderIsPage(e: Sender, page: Page, expected: WebContents | null
   return isPageUrl(frame.url, page)
 }
 
-/** Items 1 and 5 (load nothing remote, permission handlers): deny every permission, allow only own files. */
+/** Items 1 and 5 (load nothing remote, permission handlers): only clipboard writing is allowed, and only own files load. */
 export function hardenSession(ses: Session, packaged: boolean, rootFileUrl: string, log: (s: string) => void): void {
   ses.setPermissionRequestHandler((_wc, permission, cb) => {
-    log(`permission request denied: ${permission}`)
-    cb(false)
+    const ok = allowedPermission(permission)
+    if (!ok) log(`permission request denied: ${permission}`)
+    cb(ok)
   })
-  ses.setPermissionCheckHandler(() => false)
+  ses.setPermissionCheckHandler((_wc, permission) => allowedPermission(permission))
   ses.setDevicePermissionHandler(() => false)
   ses.setBluetoothPairingHandler((_d, cb) => cb({ confirmed: false }))
   ses.setDisplayMediaRequestHandler((_req, cb) => cb({}))

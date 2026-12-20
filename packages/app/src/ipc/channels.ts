@@ -18,7 +18,7 @@ export const CH = {
   friendsAdd: 'friends:add',
   friendsRemove: 'friends:remove',
   friendsVisit: 'friends:visit',
-  friendsSimulate: 'friends:simulate',
+  friendsSign: 'friends:sign',
   friendsAllowVisits: 'friends:allow-visits',
   friendsBlock: 'friends:block',
   friendsUnblock: 'friends:unblock',

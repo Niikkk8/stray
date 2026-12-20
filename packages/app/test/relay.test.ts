@@ -143,7 +143,8 @@ test(
       world: (c) => world.push(c),
       notify: () => undefined,
       log: () => undefined,
-      onLoot: () => undefined
+      onLoot: () => undefined,
+      onReply: () => undefined
     })
     session.start()
     let bot: RelayClient | null = null

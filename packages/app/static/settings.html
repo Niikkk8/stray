@@ -61,11 +61,11 @@
         <h2>Brought home</h2>
         <div id="loot" class="loot"></div>
         <details class="advanced">
-          <summary>Advanced: where friends come from</summary>
+          <summary>Advanced: use your own friends server</summary>
           <p class="hint" id="netNote"></p>
-          <div class="seg" id="sources" role="group" aria-label="Friends source">
-            <button type="button" data-src="simulator">Pretend friends</button
-            ><button type="button" data-src="relay">Friends server</button>
+          <div class="seg" id="sources" role="group" aria-label="Friends server">
+            <button type="button" data-src="supabase">Stray</button
+            ><button type="button" data-src="relay">Your own server</button>
           </div>
           <div id="relayBox" hidden>
             <form class="row" id="relayForm">
@@ -80,9 +80,6 @@
               <button type="submit">Connect</button>
             </form>
             <p class="hint" id="relayMsg" role="status"></p>
-          </div>
-          <div class="row" id="simRow">
-            <button type="button" id="simulate">Simulate a visit to you</button>
           </div>
         </details>
       </section>
@@ -118,6 +115,32 @@
               <option value="900">15 minutes</option>
               <option value="1800">30 minutes</option>
             </select>
+          </div>
+        </div>
+        <h2>Reminders</h2>
+        <p class="hint">Your cat walks over with a sign. Waits while quiet hours or Do not disturb are on.</p>
+        <div class="group" id="reminderList"></div>
+        <form class="remind" id="reminderForm">
+          <input id="reminderText" maxlength="40" placeholder="Remind me to..." aria-label="Reminder text" required />
+          <div class="remind-when">
+            <label for="reminderMin">in</label>
+            <input id="reminderMin" type="number" min="5" max="720" value="30" aria-label="Minutes" required />
+            <span>minutes</span>
+            <label class="again"><input type="checkbox" id="reminderRepeat" /> and keep repeating</label>
+            <button type="submit" class="primary">Add</button>
+          </div>
+        </form>
+        <h2>Control</h2>
+        <div class="group">
+          <div class="opt">
+            <div>
+              <b id="l-keys">Steer with the keyboard</b>
+              <p class="hint">
+                Ctrl+Alt+Left and Right walk, Up calls the cat to the pointer, Down sits. You can also drag the cat, or
+                right-click it.
+              </p>
+            </div>
+            <button type="button" class="toggle" data-key="hotkeys" aria-labelledby="l-keys"></button>
           </div>
         </div>
         <h2>Visits</h2>

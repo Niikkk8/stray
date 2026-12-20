@@ -16,6 +16,8 @@ import {
   refusal,
   type ActiveVisit,
   type ItemId,
+  type ReplyId,
+  type SignId,
   type VisitMessage
 } from '@stray/protocol'
 import type { Clock, FriendsTransport, Me } from './transport'
@@ -24,7 +26,9 @@ import type { Clock, FriendsTransport, Me } from './transport'
  * Receive-side limits, per sender, per rolling minute. The relay has its own; these protect the
  * app from a misbehaving or forged sender all the same. Anything over is dropped.
  */
-export const RECEIVE_LIMITS = { visit: 4, mess: 20, any: 60, total: 300 } as const
+export const RECEIVE_LIMITS = { visit: 4, sign: 6, mess: 20, any: 60, total: 300 } as const
+/** Signs remembered so that an answer can be matched to them. */
+const MAX_OPEN_SIGNS = 30
 const MINUTE = 60_000
 /** Sender buckets kept at once; a relay that invents senders cannot grow memory without bound. */
 const MAX_TRACKED_SENDERS = 500
@@ -45,6 +49,8 @@ interface SessionDeps {
   notify: (text: string) => void
   log: (text: string) => void
   onLoot: (item: ItemId, fromCode: string) => void
+  /** a friend answered one of your signs */
+  onReply: (fromCode: string, reply: ReplyId) => void
 }
 
 /** The user's consent settings, read fresh on every incoming message. */
@@ -84,6 +90,9 @@ export class FriendsSession {
   private seen = new Map<string, number[]>()
   private unsub: (() => void) | null = null
   private n = 0
+  /** message id to friend code: signs you sent, and signs waiting for your answer */
+  private sent = new Map<string, string>()
+  private received = new Map<string, string>()
 
   constructor(private d: SessionDeps) {}
 
@@ -114,6 +123,22 @@ export class FriendsSession {
   /** A visit in either direction is going on. */
   busy(): boolean {
     return this.hosting !== null || this.away !== null
+  }
+
+  private remember(map: Map<string, string>, id: string, code: string): void {
+    map.set(id, code)
+    if (map.size > MAX_OPEN_SIGNS) map.delete(map.keys().next().value as string)
+  }
+
+  /** Send a friend's screen a sign, carried by your cat's double. No visit needed. */
+  sendSign(code: string, sign: SignId): 'sent' | 'offline' | 'unknown' {
+    if (!this.d.isFriend(code)) return 'unknown'
+    if (!this.d.transport.isOnline(code)) return 'offline'
+    const me = this.d.me()
+    const visitId = this.newVisitId()
+    this.remember(this.sent, visitId, code)
+    this.send(code, { type: 'sign', visitId, sign, name: me.name, appearance: me.appearance })
+    return 'sent'
   }
 
   /** Your cat goes to visit a friend. */
@@ -152,7 +177,7 @@ export class FriendsSession {
   }
 
   /** Sliding-window count for one sender and kind; false = over the limit. */
-  private allow(from: string, kind: 'visit' | 'mess' | 'any' | 'total', now: number): boolean {
+  private allow(from: string, kind: 'visit' | 'sign' | 'mess' | 'any' | 'total', now: number): boolean {
     const key = `${from}|${kind}`
     const list = (this.seen.get(key) ?? []).filter((t) => now - t < MINUTE)
     if (list.length >= RECEIVE_LIMITS[kind]) {
@@ -189,7 +214,7 @@ export class FriendsSession {
       return
     }
     const now = this.d.clock.now()
-    const kind = msg.type === 'visit' ? 'visit' : msg.type === 'mess' ? 'mess' : null
+    const kind = msg.type === 'visit' ? 'visit' : msg.type === 'mess' ? 'mess' : msg.type === 'sign' ? 'sign' : null
     // one cap over every sender together, so a relay that invents senders is cut off as well
     if (!this.allow('*', 'total', now)) {
       this.rateLimited++
@@ -205,6 +230,25 @@ export class FriendsSession {
       return
     }
     switch (msg.type) {
+      case 'sign': {
+        const f = this.d.flags()
+        const allowed = this.d.isFriend(fromCode) && !consent.noVisits.has(fromCode) && !consent.doNotDisturb
+        if (!allowed || f.paused || f.hidden) return this.ignore(msg, fromCode)
+        this.remember(this.received, msg.visitId, fromCode)
+        this.d.world({
+          type: 'signArrive',
+          id: msg.visitId,
+          sign: msg.sign,
+          look: { name: msg.name, coat: msg.appearance.coat, accessory: msg.appearance.accessory }
+        })
+        return
+      }
+      case 'reply': {
+        if (this.sent.get(msg.visitId) !== fromCode) return this.ignore(msg, fromCode)
+        this.sent.delete(msg.visitId)
+        this.d.onReply(fromCode, msg.reply)
+        return
+      }
       case 'visit':
         return this.onVisit(fromCode, msg)
       case 'visit_ok': {
@@ -367,6 +411,13 @@ export class FriendsSession {
 
   /** Events from the overlay world. */
   onWorldEvent(ev: WorldEvent): void {
+    if (ev.type === 'signReply') {
+      const code = this.received.get(ev.id)
+      if (!code) return
+      this.received.delete(ev.id)
+      this.send(code, { type: 'reply', visitId: ev.id, reply: ev.reply })
+      return
+    }
     switch (ev.type) {
       case 'shooed': {
         const h = this.hosting

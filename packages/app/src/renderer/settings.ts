@@ -3,6 +3,9 @@ import { type ItemId } from '@stray/protocol'
 import { describeConnection, statusDot } from '../friends/connection'
 import { formatMinute, parseTime } from '../settings/quiet'
 import { allowsVisits, REPORT_REASONS, type ReportReason, type Settings } from '../settings/schema'
+import { PRESETS, withReminder } from '../settings/reminders'
+import { SIGNS } from '@stray/protocol'
+import { SIGN_TEXT } from '../behaviour/notes'
 import type { Info, RelayView } from '../shared'
 import { ASSETS } from './art'
 import { addFriendMessage } from './messages'
@@ -24,7 +27,8 @@ function button(text: string, fn: () => void | Promise<void>): HTMLButtonElement
   b.addEventListener('click', () => void fn())
   return b
 }
-type ToggleKey = 'wander' | 'mouseReact' | 'startWithWindows' | 'doNotDisturb' | 'autoVisits' | 'quietEnabled'
+type ToggleKey =
+  'wander' | 'mouseReact' | 'startWithWindows' | 'doNotDisturb' | 'autoVisits' | 'quietEnabled' | 'hotkeys'
 type FriendAction = 'accept' | 'decline' | 'cancel' | 'remove' | 'block' | 'unblock'
 
 async function sendCat(code: string): Promise<void> {
@@ -37,6 +41,37 @@ async function sendCat(code: string): Promise<void> {
         : res === 'offline'
           ? `${code} is offline.`
           : 'Not a friend.'
+}
+
+/** The friend whose sign picker is open: kept here so a refresh of the list does not close it. */
+let openSigns: string | null = null
+
+/** "Send a sign" opens the eight messages under the friend; one click sends it. */
+function signButton(code: string, row: HTMLElement): HTMLButtonElement {
+  const b = button('Send a sign', () => {
+    openSigns = openSigns === code ? null : code
+    render()
+  })
+  b.className = 'send-sign'
+  b.setAttribute('aria-expanded', String(openSigns === code))
+  if (openSigns !== code) return b
+  const box = Object.assign(document.createElement('div'), { className: 'signs' })
+  for (const sign of SIGNS)
+    box.append(
+      button(SIGN_TEXT[sign], async () => {
+        const res = await api.sign(code, sign)
+        openSigns = null
+        render()
+        $('addMsg').textContent =
+          res === 'sent'
+            ? `Sent "${SIGN_TEXT[sign]}" to ${code}.`
+            : res === 'offline'
+              ? `${code} is offline.`
+              : 'Not a friend.'
+      })
+    )
+  row.append(box)
+  return b
 }
 
 /** Per-friend switch: may this friend's cat visit you. On by default. */
@@ -111,8 +146,7 @@ TABS.forEach((b, i) => {
 // ---------- render ----------
 /** The code to give out: the relay's while on the relay, else this install's own. */
 function currentCode(): string | null {
-  if (s.friendsSource !== 'relay') return s.friendCode
-  return relay.status.state === 'connected' ? relay.status.code : relay.code
+  return relay.code
 }
 
 function renderConnection(): void {
@@ -133,17 +167,14 @@ function renderConnection(): void {
 
 function render(): void {
   customise?.render()
-  const onRelay = s.friendsSource === 'relay'
   for (const b of document.querySelectorAll<HTMLButtonElement>('#sources button'))
     b.setAttribute('aria-pressed', String(b.dataset.src === s.friendsSource))
-  $('relayBox').hidden = !onRelay
-  $('simRow').hidden = onRelay
+  $('relayBox').hidden = s.friendsSource !== 'relay'
   const addr = $<HTMLInputElement>('relayAddr')
   if (document.activeElement !== addr) addr.value = s.relayAddress
   renderConnection()
-  $('netNote').textContent = onRelay
-    ? 'Friends come from a Stray friends server. Only fixed ids travel: your cat\u2019s look, its name, item ids and positions.'
-    : 'Friends over the internet are not switched on yet. Visits in this build are played by a pretend friend on this computer, so you can see what happens.'
+  $('netNote').textContent =
+    'Only fixed ids travel: your cat\u2019s look, its name, signs, item ids and positions. Nothing from your screen.'
   const list = $('friendList')
   list.innerHTML = ''
   const code = currentCode()
@@ -151,8 +182,7 @@ function render(): void {
   $('myCode').classList.toggle('pending', !code)
   ;($('copy') as HTMLButtonElement).disabled = !code
   ;($('copyLink') as HTMLButtonElement).disabled = !code
-  if (onRelay) renderRelayFriends(list)
-  else renderSimFriends(list)
+  renderRelayFriends(list)
   renderLoot()
   renderPreferences()
 }
@@ -177,6 +207,7 @@ function renderRelayFriends(list: HTMLElement): void {
       blocked: 'blocked'
     }[f.kind]
     li.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: tag }))
+    if (f.kind === 'friend' && f.online) li.append(signButton(f.code, li))
     const act = (a: FriendAction) => async () => {
       $('addMsg').textContent = (await api.respond(f.id, a)) === 'ok' ? '' : 'That did not work.'
     }
@@ -215,61 +246,6 @@ function renderRelayFriends(list: HTMLElement): void {
     )
 }
 
-function renderSimFriends(list: HTMLElement): void {
-  const rows: { code: string; tag: string; removable: boolean }[] = s.friends.map((f) => ({
-    code: f.code,
-    tag: '',
-    removable: true
-  }))
-  if (info.transport === 'simulator')
-    rows.unshift({ code: info.demoFriend, tag: 'demo friend, simulated', removable: false })
-  for (const r of rows) {
-    const li = document.createElement('li')
-    const who = Object.assign(document.createElement('span'), { className: 'who', textContent: r.code })
-    li.append(who)
-    if (r.tag) li.append(Object.assign(document.createElement('span'), { className: 'tag', textContent: r.tag }))
-    li.append(
-      button('Send cat', () => sendCat(r.code)),
-      visitsToggle(r.code)
-    )
-    if (r.removable) {
-      li.append(
-        reportMenu(r.code),
-        button('Block', async () => {
-          s = await api.block(r.code)
-          render()
-        }),
-        button('Remove', async () => {
-          s = await api.removeFriend(r.code)
-          render()
-        })
-      )
-    }
-    list.append(li)
-  }
-  for (const code of s.blocked) {
-    const li = document.createElement('li')
-    li.append(
-      Object.assign(document.createElement('span'), { className: 'who', textContent: code }),
-      Object.assign(document.createElement('span'), { className: 'tag', textContent: 'blocked' })
-    )
-    li.append(
-      button('Unblock', async () => {
-        s = await api.unblock(code)
-        render()
-      })
-    )
-    list.append(li)
-  }
-  if (rows.length === 0 && s.blocked.length === 0)
-    list.append(
-      Object.assign(document.createElement('li'), {
-        className: 'empty',
-        textContent: 'No friends yet. Add a code above.'
-      })
-    )
-}
-
 function renderLoot(): void {
   const loot = $('loot')
   loot.innerHTML = ''
@@ -293,8 +269,46 @@ function renderLoot(): void {
   }
 }
 
+function renderReminders(): void {
+  const list = $('reminderList')
+  const own = s.reminders.filter((r) => !PRESETS.some((p) => p.id === r.id))
+  const row = (title: string, hint: string, button: string, onClick: () => void): HTMLElement => {
+    const el = document.createElement('div')
+    el.className = 'opt'
+    const text = document.createElement('div')
+    text.append(
+      Object.assign(document.createElement('b'), { textContent: title }),
+      Object.assign(document.createElement('p'), { className: 'hint', textContent: hint })
+    )
+    const b = Object.assign(document.createElement('button'), { type: 'button' })
+    if (button === 'Remove') b.textContent = button
+    else {
+      b.className = 'toggle'
+      b.setAttribute('role', 'switch')
+      b.setAttribute('aria-checked', String(button === 'Turn off'))
+      b.setAttribute('aria-label', title)
+    }
+    b.addEventListener('click', onClick)
+    el.append(text, b)
+    return el
+  }
+  const remove = (id: string): void => void save({ reminders: s.reminders.filter((r) => r.id !== id) })
+  list.replaceChildren(
+    ...PRESETS.map((p) => {
+      const on = s.reminders.some((r) => r.id === p.id)
+      return row(p.text, `Every ${p.everyMin} minutes`, on ? 'Turn off' : 'Turn on', () =>
+        on
+          ? remove(p.id)
+          : void save({ reminders: withReminder(s.reminders, { ...p, due: Date.now() + p.everyMin * 60_000 }) })
+      )
+    }),
+    ...own.map((r) => row(r.text, r.everyMin ? `Every ${r.everyMin} minutes` : 'Once', 'Remove', () => remove(r.id)))
+  )
+}
+
 function renderPreferences(): void {
-  for (const t of document.querySelectorAll<HTMLButtonElement>('.toggle')) {
+  renderReminders()
+  for (const t of document.querySelectorAll<HTMLButtonElement>('.toggle[data-key]')) {
     const key = t.dataset.key as ToggleKey
     t.setAttribute('role', 'switch')
     t.setAttribute('aria-checked', String(s[key]))
@@ -355,12 +369,27 @@ async function main(): Promise<void> {
   showTab('cat')
   render()
 
-  for (const t of document.querySelectorAll<HTMLButtonElement>('.toggle')) {
+  for (const t of document.querySelectorAll<HTMLButtonElement>('.toggle[data-key]')) {
     t.addEventListener('click', () => {
       const key = t.dataset.key as ToggleKey
       void save({ [key]: !s[key] })
     })
   }
+  $('reminderForm').addEventListener('submit', (e) => {
+    e.preventDefault()
+    const text = $<HTMLInputElement>('reminderText')
+    const min = Math.round(Number($<HTMLInputElement>('reminderMin').value))
+    const repeat = $<HTMLInputElement>('reminderRepeat').checked
+    if (!text.value.trim() || !(min >= 5 && min <= 720)) return
+    const r = {
+      id: `own-${Date.now().toString(36)}`,
+      text: text.value.trim(),
+      everyMin: repeat ? min : 0,
+      due: Date.now() + min * 60_000
+    }
+    text.value = ''
+    void save({ reminders: withReminder(s.reminders, r) })
+  })
   $<HTMLSelectElement>('sleep').addEventListener(
     'change',
     (e) => void save({ sleepDelaySec: Number((e.target as HTMLSelectElement).value) })
@@ -384,10 +413,15 @@ async function main(): Promise<void> {
   )
 
   const copy = (id: string, text: () => string | null, label: string): void => {
-    $(id).addEventListener('click', () => {
+    $(id).addEventListener('click', async () => {
       const v = text()
       if (!v) return
-      void navigator.clipboard.writeText(v)
+      try {
+        await navigator.clipboard.writeText(v)
+      } catch {
+        $('addMsg').textContent = `Could not copy. Type it instead: ${v}`
+        return
+      }
       $(id).textContent = 'Copied'
       setTimeout(() => {
         $(id).textContent = label
@@ -412,16 +446,12 @@ async function main(): Promise<void> {
       return
     }
     const res = await api.addFriend(input.value)
-    msg.textContent = addFriendMessage(res, s.friendsSource === 'relay')
+    msg.textContent = addFriendMessage(res, true)
     if (res.ok) {
       s = res.settings
       input.value = ''
       render()
     }
-  })
-  $('simulate').addEventListener('click', async () => {
-    const res = await api.simulate(s.friends[0]?.code ?? info.demoFriend)
-    $('addMsg').textContent = res === 'ok' ? 'A friend\u2019s cat is on its way to your screen.' : res
   })
   $('retry').addEventListener('click', () => void api.retryRelay())
   api.onSettings((d) => {

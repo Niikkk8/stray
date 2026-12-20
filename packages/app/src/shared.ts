@@ -1,5 +1,6 @@
 // Shapes that cross the boundary between the main process and the pages. Types only.
 import type { WorldCommand, WorldEvent } from './behaviour/world'
+import type { SignId } from '@stray/protocol'
 import type { FriendAction, ReportReason, Settings } from './settings/schema'
 
 export interface OverlayInit {
@@ -21,7 +22,6 @@ export interface Info {
   privacyDetail: string
   license: string
   transport: 'simulator' | 'relay' | 'supabase'
-  demoFriend: string
   dataDir: string
   packaged: boolean
 }
@@ -73,7 +73,10 @@ export interface SettingsApi {
   addFriend(code: string): Promise<AddFriendReply>
   removeFriend(code: string): Promise<Settings>
   visit(code: string): Promise<string>
-  simulate(code: string): Promise<string>
+  /** send a friend a sign; resolves to 'sent', 'offline' or 'unknown' */
+  sign(code: string, sign: SignId): Promise<string>
+  /** send a friend a sign; resolves to 'sent', 'offline' or 'unknown' */
+  sign(code: string, sign: SignId): Promise<string>
   respond(id: number, action: FriendAction): Promise<string>
   retryRelay(): Promise<string>
   allowVisits(code: string, allow: boolean): Promise<Settings>

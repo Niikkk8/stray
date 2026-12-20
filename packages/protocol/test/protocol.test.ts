@@ -325,7 +325,10 @@ test('itemsForVisit: 1 to 3 distinct whitelisted items, same on both ends', () =
 test('the other lists and the event names', () => {
   assert.deepEqual([...PRINTS], ['paw', 'fur', 'scratch', 'spill'])
   assert.deepEqual([...REFUSALS], ['nobody', 'busy', 'focus', 'asleep'])
-  assert.deepEqual([...EVENTS], ['visit', 'visit_ok', 'visit_no', 'visit_end', 'steal', 'drop', 'shoo', 'mess'])
+  assert.deepEqual(
+    [...EVENTS],
+    ['visit', 'visit_ok', 'visit_no', 'visit_end', 'steal', 'drop', 'shoo', 'mess', 'sign', 'reply']
+  )
 })
 
 // The relay's error codes are the public API of validation.

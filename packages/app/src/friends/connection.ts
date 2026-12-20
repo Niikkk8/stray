@@ -24,15 +24,15 @@ export function failureText(reason: string): string {
 
 /**
  * `elapsedMs` is how long ago the status arrived, so a "reconnecting in 30 s" line can count down.
- * `source` is where friends come from: the built-in pretend friend or a relay server.
+ * `source` is the transport in use. 'simulator' only exists in test and screenshot runs.
  */
-export function describeConnection(source: 'simulator' | 'relay', status: RelayStatus, elapsedMs = 0): ConnectionView {
+export function describeConnection(
+  source: 'simulator' | 'relay' | 'supabase',
+  status: RelayStatus,
+  elapsedMs = 0
+): ConnectionView {
   if (source === 'simulator') {
-    return {
-      kind: 'local',
-      title: 'Pretend friends',
-      detail: 'Friends are played by your computer, so nothing goes over the internet.'
-    }
+    return { kind: 'local', title: 'Test mode', detail: 'This is a test run. Nothing goes over the internet.' }
   }
   switch (status.state) {
     case 'idle':

@@ -19,7 +19,9 @@ test('each bad field falls back alone', () => {
     localId: 'x',
     friends: [{ code: 'noodle-pickle-47', addedAt: 1 }, { code: 'bad' }, { code: 'noodle-pickle-47' }],
     loot: [
-      { item: 'coin', from: 'noodle-pickle-47', at: 3 },
+      // what 0.1.0's pretend friend left behind is dropped
+      { item: 'coin', from: 'noodle-pickle-47', at: 2 },
+      { item: 'coin', from: 'otter-comet-42', at: 3 },
       { item: 'wallet', from: 'noodle-pickle-47' }
     ]
   })
@@ -34,6 +36,9 @@ test('each bad field falls back alone', () => {
   assert.equal(s.localId, null)
   assert.equal(s.friends.length, 1)
   assert.equal(s.loot.length, 1)
+  assert.equal(s.loot[0]!.from, 'otter-comet-42')
+  // and an old "simulator" setting moves online
+  assert.equal(validateSettings({ friendsSource: 'simulator' }).friendsSource, 'supabase')
 })
 
 test('names: trimmed, control chars stripped, max 20', () => {

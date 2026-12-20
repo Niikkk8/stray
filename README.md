@@ -13,6 +13,9 @@ Stray puts a cat along the bottom edge of your screen. It walks, grooms, naps, w
 - A cat that behaves on its own: wanders, grooms, naps, glances at the pointer, sleeps when you are away. It sits above the taskbar and the overlay is click-through except over the cat and items.
 - Six coats, six accessories, three sizes, your cat's name.
 - Friends by code (`otter-comet-42`) or invite link. Visits, paw prints, spilled things and eleven items to steal.
+- Signs: your cat's double carries "break?", "lunch?", "drink water" and five more to a friend, who answers with one tap (5 min, yes, later).
+- Reminders the cat walks over with: water, stretch, eyes, or your own words, once or repeating. They stay on your computer.
+- You are in charge: drag the cat, call it, make it sit, or steer it with Ctrl+Alt+arrows (off by default). Right-click it for the menu.
 - Control over visits: a switch per friend, block, report, Do not disturb, quiet hours, pause.
 - No account, no telemetry, no screenshots. See [Privacy](#privacy).
 
@@ -38,11 +41,11 @@ If your Windows has Smart App Control turned on, it blocks unsigned programs out
 
 ## How friends work
 
-Every cat has a friend code, and you add a friend by typing their code or opening their invite link; they accept, and from then on visits go both ways, unless you switch visits off for that friend, block them or turn on Do not disturb. Messages travel through a relay server that passes along fixed ids and positions and rejects everything else. In this release the relay is one you or a friend runs yourself ([`packages/relay`](packages/relay/README.md)); until you point the app at one, your cat gets visits from a pretend friend on your own computer and the app uses no network.
+Every cat has a friend code, and you add a friend by typing their code or opening their invite link; they accept, and from then on visits go both ways, unless you switch visits off for that friend, block them or turn on Do not disturb. The app connects to the hosted service (Supabase, with an anonymous sign-in: no account, no email) on first launch and gives you your code. You can instead point it, under Settings, Friends, Advanced, at a relay you run yourself ([`packages/relay`](packages/relay/README.md)).
 
 ## Privacy
 
-What leaves your computer, and only if you choose a relay: your cat's name and look, your friend code, friend requests, and visit messages made of fixed ids and screen positions in percent. Never: screenshots, window titles, files, clipboard, keystrokes or anything else on your screen. No analytics, no crash reports. The full list, what a relay operator can see, and how to delete everything is in [PRIVACY.md](PRIVACY.md).
+What leaves your computer, and only if you choose Over the internet or a relay: your cat's name and look, your friend code, friend requests, and visit messages made of fixed ids and screen positions in percent. Never: screenshots, window titles, files, clipboard, keystrokes or anything else on your screen. No analytics, no crash reports. The full list, what a relay operator can see, and how to delete everything is in [PRIVACY.md](PRIVACY.md).
 
 ## Build from source
 
