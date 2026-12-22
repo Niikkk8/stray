@@ -10,7 +10,7 @@
 // through unchanged (no mapping at this boundary).
 
 import { RelayClient, RelayError, type Identity } from '@stray/relay/client'
-import { SIGNS, isChatText, isOneOf } from '@stray/protocol'
+import { SIGNS, isChatText, isOneOf, shownName } from '@stray/protocol'
 import type { Appearance, FriendRow, SignId, VisitMessage } from '@stray/protocol'
 import type { ChatIn, ChatPort, ChatSent, Clock, FriendsTransport, IncomingHandler, Me } from '../transport'
 
@@ -227,7 +227,7 @@ export class RelayTransport implements FriendsTransport, ChatPort {
         kind: r.kind,
         uid: r.uid,
         code: r.code,
-        name: r.name,
+        name: shownName(r.name, r.code),
         online: r.online,
         appearance: r.appearance
       }))

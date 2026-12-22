@@ -3,6 +3,7 @@
 import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_APPEARANCE, formatRecoveryKey } from '@stray/protocol'
+import { BlockSync } from '../src/friends/blocks'
 import { MOVED } from '../src/friends/moved'
 import { HEARD_MS, SupabaseTransport, type RestoredCat } from '../src/friends/supabase'
 import { realClock, type ChatIn, type Clock } from '../src/friends/transport'
@@ -159,6 +160,26 @@ test('unfriending closes the channels and nothing gets through any more', async 
   a.t.sendVisit(b.t.code!, { type: 'shoo', visitId: 'x' })
   assert.equal((await a.t.sendChat(b.t.code!, 'hi', null)).status, 'not_friend')
   assert.equal(b.got.length, 0)
+})
+
+test('a block made while offline reaches the server once it is back', async () => {
+  const { a, b } = await friends()
+  const [ua, code] = [uid(a, b), a.t.code!]
+  const id = b.t.friends[0]!.id
+  const sync = new BlockSync()
+  const blocked: string[] = []
+  b.t.onFriends(() => {
+    if (b.t.status.state === 'connected') void sync.run(b.t, blocked)
+  })
+  await b.t.disconnect()
+  blocked.push(code)
+  assert.equal(await b.t.respond(id, 'block'), 'offline')
+  assert.equal((await a.t.sendChat(b.t.code!, 'still a friend there', null)).status, 'sent')
+  await b.t.connect(me('B'))
+  await until('the server has the block', () => b.t.friends.some((f) => f.code === code && f.kind === 'blocked'))
+  await until('A notices', () => !a.t.isFriend(b.t.code!))
+  const rows = await server.db.as(ua, 'select * from stray.friends_overview()')
+  assert.equal(rows.length, 0)
 })
 
 test('chat arrives at once, offline messages arrive later, and the server keeps neither', async () => {

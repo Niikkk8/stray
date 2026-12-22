@@ -33,6 +33,7 @@ import { RelayTransport } from '../friends/relay/transport'
 import { SupabaseTransport, type RestoredCat } from '../friends/supabase'
 import { Chat } from '../friends/chat'
 import { ChatLog } from '../friends/chatLog'
+import { BlockSync } from '../friends/blocks'
 import { Secrets } from './secrets'
 import { DEFAULT_APPEARANCE, formatRecoveryKey, normalizeCode, type Appearance } from '@stray/protocol'
 import { realClock, type ChatIn, type FriendsTransport, type Me } from '../friends/transport'
@@ -144,6 +145,7 @@ let chatAbout: SignId | null = null
 let secrets: Secrets
 let chatLog: ChatLog
 let chat: Chat
+const blockSync = new BlockSync()
 /** the code the invite window is asking about, until answered */
 let inviteCode: string | null = null
 /** an invite that arrived while the intro was open or the app was still starting */
@@ -971,11 +973,19 @@ function startFriends(): void {
     relay = supabase()
     transport = relay
   } else transport = sim
-  relay?.onStatus((st) => {
+  const port = relay
+  const repeatBlocks = (): void => {
+    if (port?.status.state === 'connected') void blockSync.run(port, settings().blocked)
+  }
+  port?.onStatus((st) => {
     if (st.state === 'connected') chat.tellServer()
+    repeatBlocks()
     pushRelay()
   })
-  relay?.onFriends(() => pushRelay())
+  port?.onFriends(() => {
+    repeatBlocks()
+    pushRelay()
+  })
   chat.attach(relay ?? sim)
   log.log(`friends source: ${transport.kind}`)
   session = new FriendsSession({

@@ -15,6 +15,7 @@ import {
   generateRecoveryKey,
   isChatText,
   normalizeRecoveryKey,
+  shownName,
   type ChatBox
 } from '../src/index.js'
 import { openDb, type Db } from './db.js'
@@ -233,6 +234,14 @@ test('nobody can write to the tables directly: no forged friendship, no chosen f
   assert.equal((await send(mallory.uid, victim.uid, 'hi')).status, 'not_friend')
 })
 
+test('a blocked person cannot find out by reading the table', async () => {
+  const { a, b } = await pair()
+  const row = (await db.as<{ id: number }>(b.uid, 'select id from stray.friends_overview()'))[0]!
+  await db.rpc(b.uid, 'respond_friend', { p_id: row.id, p_action: 'block' })
+  assert.equal((await overview(a.uid)).length, 0)
+  await assert.rejects(db.as(a.uid, 'select status, blocked_by from stray.friendships'), /permission denied/)
+})
+
 test('restore: a sign-in whose cat moved cannot make a second one by changing its name', async () => {
   const a = await db.cat('A')
   const k = key()
@@ -349,4 +358,10 @@ test('recovery keys: shape, forgiving input, no look-alikes', () => {
   assert.equal(normalizeRecoveryKey(k.slice(1)), null)
   assert.equal(normalizeRecoveryKey('otter-comet-42'), null)
   assert.equal(new Set(Array.from({ length: 200 }, key)).size, 200)
+})
+
+test('a cat name from the server is shown without line breaks, direction tricks or as nothing at all', () => {
+  assert.equal(shownName('Biscuit', 'otter-comet-42'), 'Biscuit')
+  assert.equal(shownName('\u202Eevil\nline', 'otter-comet-42'), 'evil line')
+  for (const v of ['\u200B\u200B', '', null, 7]) assert.equal(shownName(v, 'otter-comet-42'), 'otter-comet-42')
 })

@@ -50,3 +50,12 @@ export function isChatText(v: unknown): v is string {
   const n = [...v].length
   return n >= 1 && n <= CHAT_MAX && v.trim() === v && !HIDDEN_ANY.test(v) && !/\p{Cs}/u.test(v)
 }
+
+/**
+ * A cat's name as the server hands it out -> what to show. The database checks only its length, so a changed
+ * app can store line breaks, direction overrides or nothing visible. `code` stands in when nothing is left.
+ */
+export function shownName(v: unknown, code: string): string {
+  if (typeof v !== 'string') return code
+  return [...v.replace(/\s+/g, ' ').replace(HIDDEN_ALL, '')].slice(0, 24).join('').trim() || code
+}

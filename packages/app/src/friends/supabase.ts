@@ -23,6 +23,7 @@ import {
   isOneOf,
   normalizeRecoveryKey,
   parseAppearance,
+  shownName,
   type Appearance,
   type ChatBox,
   type ChatStatus,
@@ -572,7 +573,7 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
       kind: x.kind,
       uid: x.user_id,
       code: x.friend_code,
-      name: x.pet_name,
+      name: shownName(x.pet_name, x.friend_code),
       online: false, // filled in by changed()
       appearance: x.appearance
     }))

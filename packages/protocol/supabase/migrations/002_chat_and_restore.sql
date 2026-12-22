@@ -1,7 +1,7 @@
 -- Stray 0.2: chat between friends, and getting your cat back after a reinstall or on another PC.
 --
 -- It adds tables, functions and two triggers in schema `stray`, and takes away one thing: the right to write
--- to stray.pets and stray.friendships directly (see "a hole in 001"). It alters and drops no table, column,
+-- to stray.pets and stray.friendships directly, and to read the latter (see "a hole in 001"). It alters and drops no table, column,
 -- function or policy of 001_friends.sql and deletes no existing row. 0.1.0 apps keep working: they only ever
 -- called the functions.
 -- Idempotent: run it as a whole, after 001, in the SQL editor. Rollback at the end.
@@ -76,8 +76,10 @@ revoke all on stray.cat_keys, stray.cat_moves, stray.restore_log, stray.chat_pre
 
 -- 001 let a signed-in user update a request addressed to them, and did not check that `requester` stayed the
 -- same: with two accounts, someone could turn a request from the one into an accepted friendship with anybody
--- whose user id they had seen. Every write goes through the functions, so nobody needs these grants.
-revoke insert, update, delete on stray.friendships from authenticated;
+-- whose user id they had seen. Reading the table also told a blocked person who had blocked them, which
+-- friends_overview() hides. Everything goes through the functions, so nobody needs these grants.
+-- 001 hands them out again: if it is ever run again, run this file after it.
+revoke select, insert, update, delete on stray.friendships from authenticated;
 revoke insert, update on stray.pets from authenticated;
 
 -- ---------------------------------------------------------------- chat
