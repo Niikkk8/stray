@@ -15,13 +15,15 @@ Only the latest release and the `main` branch receive fixes. The project is pre-
 - The desktop app (`packages/app`): window and IPC hardening, anything that lets a page, a friend or the relay run code, read files or the screen, or learn the relay token.
 - The wire protocol and validation (`packages/protocol`): anything that lets a message get past the whitelist, forge a sender or break the visit rules.
 - The relay (`packages/relay`) as a reference implementation: limit bypasses, authentication bypass, state corruption, log leaks.
-- The draft Supabase SQL: a policy that would let a user read or write what the design says they cannot. It has not been run, so findings here are reviews, not exploits.
+- The Supabase SQL (`packages/protocol/supabase/migrations`): a policy or function that lets a user read or write what the design says they cannot, for example reading someone else's messages, writing to a stranger, or taking over a cat without its recovery key.
 
 ## Out of scope
 
 - The relay running on a non-loopback address without TLS: this is documented and refused by default.
 - Attacks that need an attacker already running code as the owner's Windows user (see "What we do not protect against" in `docs/security.md`).
-- A friend who stays within the documented rate limits being annoying. Block and do not disturb are the answer.
+- A friend who stays within the documented rate limits being annoying, in signs, visits or messages. Block, the messages switch and Do not disturb are the answer.
+- The operator of the server reading a message that waits for pick-up. Messages are not end-to-end encrypted, and [PRIVACY.md](PRIVACY.md) says so.
+- Someone who has your recovery key. It is a credential: whoever holds it can move your cat to their computer.
 - Denial of service by volume against a relay you run on your own machine.
 - Findings in build-time dependencies that are not reachable from this repo's own files.
 - Social engineering, physical access, and vulnerabilities in Electron or Windows themselves (report those upstream).

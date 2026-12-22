@@ -14,7 +14,7 @@ const DIRECTIVES = [
   "script-src 'self'",
   "style-src 'self'",
   "img-src 'self'",
-  "font-src 'none'",
+  "font-src 'self'",
   "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'none'",
@@ -37,18 +37,20 @@ export function allowedPermission(permission: string): boolean {
 
 // ---------- which page may do what ----------
 const APP_ORIGIN = 'app://stray'
-export type Page = 'overlay' | 'settings' | 'intro' | 'invite'
+export type Page = 'overlay' | 'settings' | 'intro' | 'invite' | 'chat'
 const PAGE_PATH: Record<Page, string> = {
   overlay: '/static/overlay.html',
   settings: '/static/settings.html',
   intro: '/static/intro.html',
-  invite: '/static/invite.html'
+  invite: '/static/invite.html',
+  chat: '/static/chat.html'
 }
 export const PAGE_URL: Record<Page, string> = {
   overlay: APP_ORIGIN + PAGE_PATH.overlay,
   settings: APP_ORIGIN + PAGE_PATH.settings,
   intro: APP_ORIGIN + PAGE_PATH.intro,
-  invite: APP_ORIGIN + PAGE_PATH.invite
+  invite: APP_ORIGIN + PAGE_PATH.invite,
+  chat: APP_ORIGIN + PAGE_PATH.chat
 }
 
 /** Is this exactly the given page of this app (no other host, scheme, query or fragment trick)? */
@@ -124,7 +126,7 @@ interface WindowContext {
 
 /** The window ground behind each page, the same colours as --ground in settings.css. */
 export function windowGround(dark = false): string {
-  return dark ? '#1C1B1A' : '#F3F2F0'
+  return dark ? '#211A2E' : '#FFF4DC'
 }
 
 /** Used by every window. A test pins each field; a regression flips it. */
@@ -210,13 +212,33 @@ export function introWindowOptions(
   }
 }
 
+/** Messages with friends. The only window that can be resized: a conversation has no fixed size. */
+export function chatWindowOptions(
+  ctx: WindowContext & { icon: BrowserWindowConstructorOptions['icon'] }
+): BrowserWindowConstructorOptions {
+  return {
+    width: 380,
+    height: 540,
+    minWidth: 320,
+    minHeight: 400,
+    useContentSize: true,
+    maximizable: false,
+    fullscreenable: false,
+    title: ctx.title,
+    show: false,
+    backgroundColor: windowGround(ctx.dark),
+    icon: ctx.icon,
+    webPreferences: secureWebPreferences(ctx.preload, ctx.packaged)
+  }
+}
+
 /** The "Add <code> as a friend?" question. Small, always on top so it is not lost behind a browser. */
 export function inviteWindowOptions(
   ctx: WindowContext & { icon: BrowserWindowConstructorOptions['icon'] }
 ): BrowserWindowConstructorOptions {
   return {
     width: 440,
-    height: 250,
+    height: 300,
     useContentSize: true,
     resizable: false,
     maximizable: false,

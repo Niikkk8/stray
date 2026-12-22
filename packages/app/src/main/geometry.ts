@@ -6,8 +6,8 @@ interface Rect {
   height: number
 }
 
-/** Headroom above the floor, in cat sizes (room for effects and the name tag). */
-const HEADROOM = 1.7
+/** Headroom above the floor, in cat sizes (room for effects, the name tag and a sign with two lines). */
+const HEADROOM = 2
 
 /**
  * The strip spans the work area's width and sits exactly on its bottom edge. It never extends

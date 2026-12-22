@@ -4,7 +4,16 @@
 
 import type { AnimTable, Dir } from '../core/manifest'
 import type { AccessoryId, CoatId, ItemId, PrintId, ReplyId, SignId } from '@stray/protocol'
-import { newCourier, sendOff, stepCourier, type Courier, type CourierLook, type HomeSign } from './notes'
+import {
+  newCourier,
+  noteCard,
+  sendOff,
+  signCard,
+  stepCourier,
+  type Courier,
+  type CourierLook,
+  type HomeSign
+} from './notes'
 import {
   catDrag,
   catGoto,
@@ -103,7 +112,9 @@ export type WorldCommand =
   | { type: 'catReturn'; item: ItemId | null; shooed: boolean }
   | { type: 'catPet' }
   | { type: 'catSleep' }
-  | { type: 'signArrive'; id: string; sign: SignId; look: CourierLook }
+  /** write = the friend may be answered in your own words */
+  | { type: 'signArrive'; id: string; sign: SignId; look: CourierLook; write: boolean }
+  | { type: 'noteArrive'; id: string; text: string; look: CourierLook }
   | { type: 'homeSign'; sign: HomeSign }
   | { type: 'clearHomeSign'; id: string }
   /** x in percent of the screen */
@@ -114,6 +125,8 @@ export type WorldCommand =
 
 export type WorldEvent =
   | { type: 'signReply'; id: string; reply: ReplyId }
+  | { type: 'signWrite'; id: string }
+  | { type: 'note'; id: string; action: 'open' | 'seen' }
   | { type: 'reminder'; id: string; action: 'done' | 'snooze' }
   | { type: 'shooed' }
   | { type: 'guestGone'; carrying: ItemId | null }
@@ -369,7 +382,21 @@ export function applyCommand(prev: WorldState, cmd: WorldCommand, env: WorldEnv)
     case 'signArrive': {
       // one sign at a time: a new one waits for nobody, the older cat just leaves with it
       const centre = w.cat.mode === 'away' ? env.width / 2 : w.cat.x + env.size / 2
-      w.courier = newCourier(cmd.id, cmd.sign, cmd.look, env.width, env.size, centre)
+      w.courier = newCourier(cmd.id, signCard(cmd.sign, cmd.write), cmd.look, env.width, env.size, centre)
+      w.cat = catWake(w.cat)
+      return w
+    }
+    case 'noteArrive': {
+      const here = w.courier && w.courier.phase !== 'out' ? w.courier : null
+      // a sign waits for an answer, a message can be read later: it does not push the sign away
+      if (here?.card.kind === 'sign') return prev
+      // the same friend writes again: the cat that is here already shows the newer one
+      if (here?.id === cmd.id) {
+        w.courier = { ...here, card: noteCard(cmd.text), t: here.phase === 'hold' ? 0 : here.t }
+        return w
+      }
+      const centre = w.cat.mode === 'away' ? env.width / 2 : w.cat.x + env.size / 2
+      w.courier = newCourier(cmd.id, noteCard(cmd.text), cmd.look, env.width, env.size, centre)
       w.cat = catWake(w.cat)
       return w
     }
@@ -465,8 +492,14 @@ export function stepWorld(
   w.cat = cr.state
   // signs
   if (input.clickSign?.owner === 'courier' && w.courier && w.courier.phase !== 'out') {
-    events.push({ type: 'signReply', id: w.courier.id, reply: input.clickSign.key as ReplyId })
-    addFx(w, { kind: 'heart', x: w.courier.x + env.size / 2, y: env.size * 0.8, dir: 'right' })
+    const { id, card } = w.courier
+    const { key } = input.clickSign
+    if (card.kind === 'note') events.push({ type: 'note', id, action: key === 'open' ? 'open' : 'seen' })
+    else if (key === 'write') events.push({ type: 'signWrite', id })
+    else {
+      events.push({ type: 'signReply', id, reply: key as ReplyId })
+      addFx(w, { kind: 'heart', x: w.courier.x + env.size / 2, y: env.size * 0.8, dir: 'right' })
+    }
     w.courier = sendOff(w.courier, env.width, env.size)
   }
   if (w.courier) w.courier = stepCourier(w.courier, env.width, env.size, dt)

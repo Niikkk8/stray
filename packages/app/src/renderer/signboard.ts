@@ -3,13 +3,20 @@
 
 import type { SignButton } from '../behaviour/notes'
 
-const INK = '#1B1426'
-const PAPER = '#FFF4DC'
+export const INK = '#1B1426'
+export const PAPER = '#FFF4DC'
 const PAPER_SHADE = '#F0DDB4'
 const GINGER = '#E18942'
 const GINGER_DARK = '#B8622A'
 const MUTED = '#6E5F55'
-const PALE = '#EFE4D0'
+const KEY = '#FFFCF4'
+
+/** Jersey 10, bundled in static/fonts. A name it has no letters for falls back to Segoe. */
+export const PIXEL_FONT = '"Jersey 10", "Segoe UI", system-ui, sans-serif'
+/** A canvas does not wait for a font the way a page does. */
+export async function loadPixelFont(): Promise<void> {
+  await document.fonts.load('20px "Jersey 10"').catch(() => [])
+}
 
 const FONT = '"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif'
 
@@ -81,6 +88,8 @@ export interface Board {
   sub: string
   icon: string
   buttons: SignButton[]
+  /** the title is somebody's own words: smaller, on up to two lines */
+  message?: boolean
   /** the button under the pointer */
   hover: string | null
   /** 0 to 1: how far the card has popped in */
@@ -105,27 +114,67 @@ function icon(ctx: CanvasRenderingContext2D, name: string, x: number, y: number,
   })
 }
 
+/** One of the board's pictures on its own, for the list of signs in Settings. */
+export function signIcon(name: string): HTMLCanvasElement {
+  const c = Object.assign(document.createElement('canvas'), { width: 8, height: 8 })
+  icon(c.getContext('2d')!, name, 0, 0, 1)
+  return c
+}
+
+/** Breaks text into at most `max` lines of this width; what does not fit ends in dots. */
+function wrap(ctx: CanvasRenderingContext2D, text: string, width: number, max: number): string[] {
+  const fits = (t: string): boolean => ctx.measureText(t).width <= width
+  const lines: string[] = []
+  let rest = [...text]
+  while (rest.length && lines.length < max) {
+    let n = rest.length
+    while (n > 1 && !fits(rest.slice(0, n).join(''))) n--
+    if (n < rest.length) {
+      // the last line keeps room for the dots, the others end at a word if there is one
+      if (lines.length === max - 1) {
+        while (n > 1 && !fits(rest.slice(0, n).join('').trimEnd() + '...')) n--
+        lines.push(rest.slice(0, n).join('').trimEnd() + '...')
+        return lines
+      }
+      const space = rest.slice(0, n + 1).lastIndexOf(' ')
+      if (space > 0) n = space
+    }
+    lines.push(rest.slice(0, n).join('').trim())
+    rest = [...rest.slice(n).join('').trimStart()]
+  }
+  return lines
+}
+
 /** Draws the card inside the screen and returns where its buttons ended up. */
 export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, size: number, screenW: number): DrawnButton[] {
-  const fs = Math.max(15, Math.round(size / 7.5))
-  const small = Math.max(11, Math.round(fs * 0.68))
+  const big = Math.max(15, Math.round(size / 7.5))
+  const small = Math.max(11, Math.round(big * 0.68))
   const u = Math.max(2, Math.round(size / 48))
-  const px = Math.max(2, Math.round(fs / 7))
+  // the pixel face is drawn on a grid of 10, so its sizes are tens; somebody's own words stay in Segoe
+  const fs = b.message ? Math.max(13, Math.round(big * 0.8)) : 10 * u
+  const ku = Math.max(2, u - 1)
+  const keyFont = `${10 * ku}px ${PIXEL_FONT}`
+  const titleFont = b.message ? `600 ${fs}px ${FONT}` : `${fs}px ${PIXEL_FONT}`
+  const px = Math.max(2, Math.round(big / 7))
   const iconW = 8 * px
-  const font = (s: number, weight: number): string => `${weight} ${s}px ${FONT}`
+  const subFont = `500 ${small}px ${FONT}`
   ctx.textBaseline = 'middle'
   ctx.textAlign = 'left'
-  ctx.font = font(small, 600)
-  const widths = b.buttons.map((x) => Math.ceil(ctx.measureText(x.label).width) + small * 2)
-  const row = widths.reduce((a, c) => a + c, 0) + 3 * u * Math.max(0, b.buttons.length - 1)
+  ctx.font = keyFont
+  const widths = b.buttons.map((x) => Math.ceil(ctx.measureText(x.label).width) + 12 * ku)
+  const gap = 5 * ku
+  const row = widths.reduce((a, c) => a + c, 0) + gap * Math.max(0, b.buttons.length - 1)
+  ctx.font = subFont
   const subW = b.sub ? Math.ceil(ctx.measureText(b.sub).width) : 0
-  ctx.font = font(fs, 700)
-  const titleW = Math.ceil(ctx.measureText(b.title).width)
+  ctx.font = titleFont
+  const lines = b.message ? wrap(ctx, b.title, Math.max(200, size * 2.2), 2) : [b.title]
+  const lineH = Math.round(fs * 1.25)
+  const titleW = Math.ceil(Math.max(...lines.map((l) => ctx.measureText(l).width)))
   const head = iconW + 4 * u + Math.max(titleW, subW)
   const pad = 6 * u
   const w = Math.max(head, row) + pad * 2
-  const headH = fs + (b.sub ? small + 2 * u : 0)
-  const bh = small + 4 * u
+  const headH = fs + (lines.length - 1) * lineH + (b.sub ? small + 2 * u : 0)
+  const bh = 14 * ku
   const h = headH + pad * 2 + (b.buttons.length ? bh + 4 * u : 0)
   const x = Math.round(Math.min(Math.max(b.cx - w / 2, 2 * u), screenW - w - 3 * u))
   const rise = Math.round((1 - b.pop) * 10)
@@ -151,33 +200,36 @@ export function drawBoard(ctx: CanvasRenderingContext2D, b: Board, size: number,
   icon(ctx, b.icon, left, y + pad + Math.round((headH - iconW) / 2), px)
   const tx = left + iconW + 4 * u
   ctx.fillStyle = INK
-  ctx.font = font(fs, 700)
-  ctx.fillText(b.title, tx, y + pad + fs / 2)
+  ctx.font = titleFont
+  lines.forEach((l, i) => ctx.fillText(l, tx, y + pad + fs / 2 + i * lineH))
   if (b.sub) {
     ctx.fillStyle = MUTED
-    ctx.font = font(small, 500)
-    ctx.fillText(b.sub, tx, y + pad + fs + 2 * u + small / 2)
+    ctx.font = subFont
+    ctx.fillText(b.sub, tx, y + pad + headH - small / 2)
   }
 
   const out: DrawnButton[] = []
   let bx = x + Math.round((w - row) / 2)
   const by = y + pad + headH + 4 * u
-  const primary = b.buttons.length === 3 ? 'yes' : b.buttons[0]?.key
-  ctx.font = font(small, 700)
+  const primary = b.buttons.some((x) => x.key === 'yes') ? 'yes' : b.buttons[0]?.key
+  ctx.font = keyFont
   ctx.textAlign = 'center'
   b.buttons.forEach((btn, i) => {
     const bw = widths[i]!
     const main = btn.key === primary
     const over = b.hover === btn.key
-    const lift = over ? u : 0
-    ctx.fillStyle = main ? GINGER_DARK : '#CDBB97'
-    chunky(ctx, bx, by + u, bw, bh, u)
-    ctx.fillStyle = main ? (over ? '#F29C55' : GINGER) : over ? '#FFFFFF' : PALE
-    chunky(ctx, bx, by - lift, bw, bh, u)
+    // the same key as the buttons in the windows: a frame, a face and a lip
     ctx.fillStyle = INK
-    ctx.fillText(btn.label, bx + bw / 2, by - lift + bh / 2 + 1)
-    out.push({ key: btn.key, x: bx, y: by - u, w: bw, h: bh + 2 * u })
-    bx += bw + 3 * u
+    ctx.fillRect(bx, by - ku, bw, bh + 2 * ku)
+    ctx.fillRect(bx - ku, by, bw + 2 * ku, bh)
+    ctx.fillStyle = main ? GINGER_DARK : '#D9C49A'
+    ctx.fillRect(bx, by, bw, bh)
+    ctx.fillStyle = main ? (over ? '#F09A55' : GINGER) : over ? '#FFFFFF' : KEY
+    ctx.fillRect(bx, by, bw, bh - 2 * ku)
+    ctx.fillStyle = INK
+    ctx.fillText(btn.label, bx + bw / 2, by + bh / 2 - ku)
+    out.push({ key: btn.key, x: bx - ku, y: by - ku, w: bw + 2 * ku, h: bh + 2 * ku })
+    bx += bw + gap
   })
   ctx.restore()
   ctx.textAlign = 'left'

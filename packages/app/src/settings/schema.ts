@@ -47,7 +47,9 @@ export const PATCH_KEYS = [
   'quietEnd',
   'quietMode',
   'reminders',
-  'hotkeys'
+  'hotkeys',
+  'chat',
+  'keySaved'
 ] as const
 export const MAX_BLOCKED = 200
 export const MAX_REPORTS = 200
@@ -139,6 +141,10 @@ export interface Settings {
   reminders: Reminder[]
   /** steer the cat with Ctrl+Alt+arrows */
   hotkeys: boolean
+  /** friends may write to you and you to them */
+  chat: boolean
+  /** the recovery key was copied or saved, so Settings stops asking */
+  keySaved: boolean
 }
 
 const DEFAULT_RELAY = '127.0.0.1:8787'
@@ -187,7 +193,9 @@ export const DEFAULTS: Settings = {
   blocked: [],
   reports: [],
   reminders: [],
-  hotkeys: false
+  hotkeys: false,
+  chat: true,
+  keySaved: false
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -321,7 +329,9 @@ export function validateSettings(raw: unknown): Settings {
     blocked,
     reports: reports.slice(-MAX_REPORTS),
     reminders: parseReminders(o.reminders),
-    hotkeys: bool(o.hotkeys, d.hotkeys)
+    hotkeys: bool(o.hotkeys, d.hotkeys),
+    chat: bool(o.chat, d.chat),
+    keySaved: bool(o.keySaved, d.keySaved)
   }
 }
 

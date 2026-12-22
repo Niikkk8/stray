@@ -1,6 +1,6 @@
 {
   "name": "stray",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Stray: a small pixel cat that lives on your desktop and visits your friends. A monorepo of the app, its protocol, a reference relay and the art.",
   "license": "MIT",

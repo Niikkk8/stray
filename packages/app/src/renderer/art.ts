@@ -7,6 +7,7 @@ import {
   itemSprite,
   parseCatManifest,
   parseFxManifest,
+  frameAt,
   type AnimName,
   type CatManifest,
   type Dir,
@@ -115,6 +116,26 @@ export class Art {
       const ov = this.overlayStrip(look.accessory, anim, dir)
       if (this.ready(ov)) ctx.drawImage(this.img(ov), f.x * 3, f.y * 3, fw * 3, fw * 3, x, y, size, size)
     }
+  }
+
+  /**
+   * A cat on a small canvas, 1 art px per canvas px. `t` picks the frame. 64 wide fits a sitting cat,
+   * 88 a sleeping one. 64 high is its head and chest, 78 all of it, standing on the bottom edge.
+   */
+  face(c: HTMLCanvasElement, look: CatLook, anim: AnimName = 'idle', t = 0): void {
+    const ctx = c.getContext('2d')!
+    ctx.imageSmoothingEnabled = false
+    ctx.clearRect(0, 0, c.width, c.height)
+    // the cat fills the middle of the 96 frame; crop to it
+    const a = this.cat.animations[anim]
+    const f = a.frames[frameAt(a, t)]!
+    const x = (f.x + (c.width > 64 ? 4 : 16)) * 3
+    const y = (f.y + (anim === 'sleep' || c.height > 64 ? 90 - c.height : 10)) * 3
+    for (const p of [
+      this.catStrip(look.coat, anim, 'right'),
+      look.accessory !== 'none' ? this.overlayStrip(look.accessory, anim, 'right') : ''
+    ])
+      if (p && this.ready(p)) ctx.drawImage(this.img(p), x, y, c.width * 3, c.height * 3, 0, 0, c.width, c.height)
   }
 
   /** Alpha (0..255) of the cat sprite at frame pixel (u, v) in 1x art pixels. */

@@ -53,4 +53,5 @@ test('the uninstaller script offers to delete the data and keeps it on update an
   assert.match(nsh, /customUnInstall/)
   assert.match(nsh, /isUpdated/)
   assert.match(nsh, /\/SD IDNO/)
+  assert.match(nsh, /MB_DEFBUTTON2/, 'Enter keeps the friends')
 })

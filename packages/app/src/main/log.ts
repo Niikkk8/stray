@@ -29,6 +29,16 @@ export class Logger {
       /* logging must never crash the app */
     }
   }
+  /** For "Delete all my data": the log holds friend codes. */
+  clear(): void {
+    for (const f of [this.file, this.file.replace(/log\.txt$/, 'log.1.txt')])
+      try {
+        rmSync(f, { force: true })
+      } catch {
+        /* ignore */
+      }
+    this.bytes = 0
+  }
   rotate(): void {
     const old = this.file.replace(/log\.txt$/, 'log.1.txt')
     try {

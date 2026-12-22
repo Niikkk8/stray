@@ -43,3 +43,5 @@ export type Reply =
 export type Push =
   | { push: 'msg'; channel: string; from: string; event: EventName; payload: Record<string, unknown> }
   | { push: 'friends' }
+  /** a chat message waits: fetch it with chat.sync */
+  | { push: 'chat' }

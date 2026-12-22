@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <title>Messages</title>
+    <link rel="stylesheet" href="settings.css" />
+  </head>
+  <body class="chat">
+    <h1 class="sr-only">Messages</h1>
+    <div class="wall"><div id="cats" role="tablist" aria-label="Friends"></div></div>
+    <main id="talk" role="tabpanel" aria-labelledby="who">
+      <div class="whobar">
+        <b id="who"></b>
+        <span id="where"></span>
+        <button type="button" id="more" class="plain" aria-expanded="false" aria-controls="moreBox">More</button>
+      </div>
+      <div class="row" id="moreBox" hidden>
+        <button type="button" id="clear">Clear messages</button>
+        <button type="button" id="block">Block</button>
+        <select id="report" aria-label="Report this friend">
+          <option value="">Report and block...</option>
+        </select>
+      </div>
+      <ol id="list" aria-live="polite" tabindex="0" aria-label="Conversation"></ol>
+    </main>
+    <p id="nobody" hidden>No friends yet. Add one in Settings, Friends, and their cat will sit up here.</p>
+    <footer>
+      <div class="about" id="aboutBox" hidden>
+        <span id="aboutText"></span>
+        <button type="button" id="aboutDrop" class="plain">Remove</button>
+      </div>
+      <p class="state" id="state" hidden>
+        <span id="stateText"></span>
+        <button type="button" id="turnOn" hidden>Turn on</button>
+      </p>
+      <form id="form">
+        <textarea id="text" rows="1" aria-label="Message" aria-describedby="left"></textarea>
+        <button type="submit" id="send" class="primary">Send</button>
+      </form>
+      <span id="left" role="status"></span>
+    </footer>
+    <script src="../dist/chat.js"></script>
+  </body>
+</html>

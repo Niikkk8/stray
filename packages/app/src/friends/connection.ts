@@ -2,8 +2,9 @@
 // goes in, plain sentences come out. Raw error strings never reach the screen; they stay in the log.
 
 import type { RelayStatus } from '../shared'
+import { MOVED } from './moved'
 
-type ConnectionKind = 'local' | 'connected' | 'connecting' | 'reconnecting' | 'offline' | 'failed'
+type ConnectionKind = 'local' | 'connected' | 'connecting' | 'reconnecting' | 'offline' | 'failed' | 'moved'
 
 interface ConnectionView {
   kind: ConnectionKind
@@ -50,6 +51,12 @@ export function describeConnection(
       }
     }
     case 'failed':
+      if (status.reason === MOVED)
+        return {
+          kind: 'moved',
+          title: 'Your cat is on another computer',
+          detail: 'Its recovery key was used there, so friends see it there. It can come back here with one click.'
+        }
       return { kind: 'failed', title: 'Cannot connect', detail: failureText(status.reason) }
   }
 }

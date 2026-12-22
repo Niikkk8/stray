@@ -3,7 +3,17 @@
 // Rules for every parser: unknown keys reject the whole payload, types and ranges are checked,
 // strings and arrays are bounded. A parser never throws; it returns null for "reject".
 
-import { ITEMS, REPLIES, SIGNS, isOneOf, normalizeCode, type ItemId, type SignId } from '@stray/protocol'
+import {
+  CHAT_MAX,
+  ITEMS,
+  REPLIES,
+  SIGNS,
+  isOneOf,
+  normalizeCode,
+  normalizeRecoveryKey,
+  type ItemId,
+  type SignId
+} from '@stray/protocol'
 import type { WorldEvent } from '../behaviour/world'
 import {
   FRIEND_ACTIONS,
@@ -36,7 +46,7 @@ export function parseHit(v: unknown): boolean | null {
   return typeof v === 'boolean' ? v : null
 }
 
-/** An event from the overlay world. Exactly the five the session knows, with exact keys. */
+/** An event from the overlay world. Only the ones listed here, with exact keys. */
 export function parseWorldEvent(v: unknown): WorldEvent | null {
   if (!isObj(v) || typeof v.type !== 'string') return null
   switch (v.type) {
@@ -58,6 +68,12 @@ export function parseWorldEvent(v: unknown): WorldEvent | null {
     case 'signReply':
       if (!onlyKeys(v, ['type', 'id', 'reply']) || typeof v.id !== 'string' || v.id.length > 64) return null
       return isOneOf(REPLIES, v.reply) ? { type: 'signReply', id: v.id, reply: v.reply } : null
+    case 'signWrite':
+      if (!onlyKeys(v, ['type', 'id']) || typeof v.id !== 'string' || v.id.length > 64) return null
+      return { type: 'signWrite', id: v.id }
+    case 'note':
+      if (!onlyKeys(v, ['type', 'id', 'action']) || typeof v.id !== 'string' || v.id.length > 64) return null
+      return v.action === 'open' || v.action === 'seen' ? { type: 'note', id: v.id, action: v.action } : null
     case 'reminder':
       if (!onlyKeys(v, ['type', 'id', 'action']) || typeof v.id !== 'string' || v.id.length > 64) return null
       return v.action === 'done' || v.action === 'snooze' ? { type: 'reminder', id: v.id, action: v.action } : null
@@ -125,6 +141,26 @@ export function parseSignArg(v: unknown): { code: string; sign: SignId } | null 
   if (!isObj(v) || !onlyKeys(v, ['code', 'sign'])) return null
   const code = parseCodeArg(v.code)
   return code && isOneOf(SIGNS, v.sign) ? { code, sign: v.sign } : null
+}
+
+/** What was typed in the chat box. The text is cleaned and measured by the chat layer; here the bound. */
+export function parseChatSend(v: unknown): { code: string; text: string; about: SignId | null } | null {
+  if (!isObj(v) || !onlyKeys(v, ['code', 'text', 'about'])) return null
+  const code = parseCodeArg(v.code)
+  if (!code || typeof v.text !== 'string' || v.text.length === 0 || v.text.length > CHAT_MAX * 4) return null
+  if (v.about !== null && !isOneOf(SIGNS, v.about)) return null
+  return { code, text: v.text, about: v.about as SignId | null }
+}
+
+export function parseChatRetry(v: unknown): { code: string; key: number } | null {
+  if (!isObj(v) || !onlyKeys(v, ['code', 'key'])) return null
+  const code = parseCodeArg(v.code)
+  return code && typeof v.key === 'number' && Number.isSafeInteger(v.key) && v.key > 0 ? { code, key: v.key } : null
+}
+
+/** A recovery key as it was typed or pasted. Never log what this returns. */
+export function parseKeyArg(v: unknown): string | null {
+  return normalizeRecoveryKey(v)
 }
 
 interface RespondArg {

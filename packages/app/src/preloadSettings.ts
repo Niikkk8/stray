@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from './ipc/channels'
 import {
   parseCodeArg,
+  parseKeyArg,
   parsePrefs,
   parseReport,
   parseSignArg,
@@ -34,6 +35,13 @@ const api: SettingsApi = {
   removeFriend: (c) => ipcRenderer.invoke(CH.friendsRemove, code(c)),
   visit: (c) => ipcRenderer.invoke(CH.friendsVisit, code(c)),
   sign: (c, sign) => ipcRenderer.invoke(CH.friendsSign, need(parseSignArg({ code: c, sign }), 'sign')),
+  message: (c) => ipcRenderer.invoke(CH.settingsMessage, code(c)),
+  key: () => ipcRenderer.invoke(CH.keyGet),
+  saveKey: () => ipcRenderer.invoke(CH.keySave),
+  newKey: () => ipcRenderer.invoke(CH.keyNew),
+  restore: (k) => ipcRenderer.invoke(CH.keyRestore, need(parseKeyArg(k), 'recovery key')),
+  bringBack: () => ipcRenderer.invoke(CH.catBringBack),
+  startNew: () => ipcRenderer.invoke(CH.catStartNew),
   respond: (id, action) => ipcRenderer.invoke(CH.relayRespond, need(parseRespond({ id, action }), 'respond')),
   retryRelay: () => ipcRenderer.invoke(CH.relayRetry),
   allowVisits: (c, allow) =>

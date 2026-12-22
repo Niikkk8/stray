@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import type { Appearance } from '@stray/protocol'
+import type { Appearance, SignId } from '@stray/protocol'
 
 export interface Identity {
   tokenHash: string
@@ -20,6 +20,14 @@ export interface Friendship {
   blockedBy: string | null
   createdAt: number
 }
+export interface WaitingChat {
+  id: number
+  from: string
+  to: string
+  text: string
+  about: SignId | null
+  at: number
+}
 export interface State {
   version: 1
   nextFriendId: number
@@ -28,6 +36,13 @@ export interface State {
   friendships: Friendship[]
   /** friend request timestamps per uid (the 20 a day limit survives a restart) */
   requestLog: Record<string, number[]>
+  /** chat messages nobody has picked up yet */
+  chat: WaitingChat[]
+  nextChatId: number
+  /** when somebody sent a message, for a day (the rate limit); no text, no reader */
+  chatLog: Record<string, number[]>
+  /** uids that switched chat off */
+  chatOff: string[]
 }
 
 const emptyState = (): State => ({
@@ -36,7 +51,11 @@ const emptyState = (): State => ({
   identities: {},
   pets: {},
   friendships: [],
-  requestLog: {}
+  requestLog: {},
+  chat: [],
+  nextChatId: 1,
+  chatLog: {},
+  chatOff: []
 })
 
 /** JSON file store. Writes go to a temp file first, then rename over the real one. */

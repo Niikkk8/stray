@@ -1,5 +1,5 @@
--- DRAFT, NOT APPLIED. It has not been run against any database; apply it by hand to a scratch project
--- first and test the row level security and the Realtime policies before relying on them.
+-- Applied to Stray's own Supabase project on 20 Dec 2026. Do not edit: changes go in a new file.
+-- test/sql.test.ts runs it on a local Postgres (PGlite) and checks its rules.
 --
 -- Stray friends, adapted from AgentPet's 001_friends.sql (MIT, github.com/hsanjebri/agentpet, see NOTICE).
 -- Differences: `appearance jsonb` replaces `skin`, checked for shape; the friend code is two words and
@@ -35,7 +35,7 @@
 -- ROLLBACK: see the marked section at the end of this file. It removes only the `stray` schema and the
 -- two stray_ policies on realtime.messages.
 --
--- Supabase documentation this draft was written against (read 18 Dec 2026):
+-- Supabase documentation this file was written against (read 18 Dec 2026):
 --   anonymous sign-ins:                 https://supabase.com/docs/guides/auth/auth-anonymous
 --   exposed schemas and custom grants:  https://supabase.com/docs/guides/api/using-custom-schemas
 --   private channels and policies:      https://supabase.com/docs/guides/realtime/authorization

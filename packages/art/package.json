@@ -1,6 +1,6 @@
 {
   "name": "@stray/art",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Pixel art for Stray, generated from code: the cat, its accessories, items, effects, UI and scene kit.",
   "license": "MIT",

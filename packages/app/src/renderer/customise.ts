@@ -4,6 +4,7 @@ import { frameAt, type AnimName } from '../core/manifest'
 import { ACCESSORIES, COATS } from '@stray/protocol'
 import { NAME_MAX, type Settings, type SizeId } from '../settings/schema'
 import { Art, loadManifests } from './art'
+import { INK, PAPER, PIXEL_FONT, loadPixelFont } from './signboard'
 
 const ACC_NAMES: Record<string, string> = {
   none: 'None',
@@ -24,8 +25,8 @@ const COAT_NAMES: Record<string, string> = {
 }
 const SIZE_NAMES: Record<SizeId, string> = { small: 'Small', medium: 'Medium', large: 'Large' }
 
-/** The stage: the cat walks a floor line, as on the desktop. Its height comes from the CSS. */
-const FLOOR_GAP = 20 // CSS px of stage under the floor line
+/** The stage: the cat walks along a wooden ledge. Its height comes from the CSS. */
+const FLOOR_GAP = 18 // CSS px of ledge under the cat's feet; the ledge itself is drawn by the CSS
 const K = 2 // screen px per art px: whole numbers keep the pixels square
 /** Overlay walk speed, 0.55 cat sizes per second (behaviour/cat.ts), at the stage size. */
 const WALK_PX_S = 0.55 * 96 * K
@@ -92,7 +93,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Promise<Customise> {
-  const m = await loadManifests()
+  const [m] = await Promise.all([loadManifests(), loadPixelFont()])
   const art = new Art(m.cat, m.fx)
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -100,8 +101,14 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
   const canvas = el('canvas', { id: 'preview' })
   canvas.setAttribute('role', 'img')
   const stage = el('div', { className: 'stage' }, canvas)
-  const name = el('input', { id: 'name', maxLength: NAME_MAX, spellcheck: false, autocomplete: 'off' })
-  const sizes = el('div', { className: 'seg' })
+  const name = el('input', {
+    id: 'name',
+    className: 'pix',
+    maxLength: NAME_MAX,
+    spellcheck: false,
+    autocomplete: 'off'
+  })
+  const sizes = el('div', { className: 'keys' })
   sizes.setAttribute('role', 'group')
   sizes.setAttribute('aria-labelledby', 'sizeLabel')
   for (const id of Object.keys(SIZE_NAMES) as SizeId[]) {
@@ -138,37 +145,27 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
     stage,
     el(
       'div',
-      { className: 'group' },
+      { className: 'pick' },
+      el('label', { className: 'lbl', htmlFor: 'name', textContent: 'Name' }),
       el(
         'div',
-        { className: 'opt fields' },
-        el('label', { className: 'lbl', htmlFor: 'name', textContent: 'Name' }),
+        { className: 'row' },
         name,
         el('span', { className: 'lbl', id: 'sizeLabel', textContent: 'Size' }),
         sizes
-      ),
-      el(
-        'div',
-        { className: 'opt stack' },
-        el(
-          'div',
-          { className: 'head' },
-          el('span', { className: 'lbl', id: 'coatLabel', textContent: 'Coat' }),
-          coatVal
-        ),
-        coats
-      ),
-      el(
-        'div',
-        { className: 'opt stack' },
-        el(
-          'div',
-          { className: 'head' },
-          el('span', { className: 'lbl', id: 'accLabel', textContent: 'Accessory' }),
-          accVal
-        ),
-        accs
       )
+    ),
+    el(
+      'div',
+      { className: 'pick' },
+      el('span', { className: 'lbl' }, el('span', { id: 'coatLabel', textContent: 'Coat' }), coatVal),
+      coats
+    ),
+    el(
+      'div',
+      { className: 'pick' },
+      el('span', { className: 'lbl' }, el('span', { id: 'accLabel', textContent: 'Wearing' }), accVal),
+      accs
     )
   )
 
@@ -181,40 +178,26 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
   })
 
   // ---- drawing ----
-  function drawThumb(c: HTMLCanvasElement, coat: string, accessory: string): void {
-    const ctx = c.getContext('2d')!
-    ctx.imageSmoothingEnabled = false
-    ctx.clearRect(0, 0, c.width, c.height)
-    // the sitting cat fills the middle of the 96 frame; crop to its head and body
-    const f = art.cat.animations.idle.frames[0]!
-    const crop = { x: 16, y: 10, w: 64, h: 64 } // 1 art px = 1 canvas px
-    for (const p of [
-      art.catStrip(coat, 'idle', 'right'),
-      accessory !== 'none' ? art.overlayStrip(accessory, 'idle', 'right') : ''
-    ]) {
-      if (!p || !art.ready(p)) continue
-      ctx.drawImage(art.img(p), (f.x + crop.x) * 3, (f.y + crop.y) * 3, crop.w * 3, crop.h * 3, 0, 0, c.width, c.height)
-    }
-  }
+  const drawThumb = (c: HTMLCanvasElement, coat: string, accessory: string): void => art.face(c, { coat, accessory })
 
   const start = performance.now()
   let timer: ReturnType<typeof setTimeout> | null = null
-  /** The name tag friends see over your cat: the same box the overlay draws (overlay.ts nameTag). */
+  /** The name tag friends see over your cat: the same tag the overlay draws (overlay.ts nameTag). */
   function nameTag(ctx: CanvasRenderingContext2D, text: string, cx: number, bottom: number): void {
     if (!text) return
-    const fs = 14
-    ctx.font = `600 ${fs}px "Segoe UI", system-ui, sans-serif`
-    const w = Math.ceil(ctx.measureText(text).width) + 12
-    const h = fs + 8
+    ctx.font = `20px ${PIXEL_FONT}`
+    const w = Math.ceil(ctx.measureText(text).width / 2) * 2 + 16
+    const h = 24
     const x = Math.round(cx - w / 2)
     const y = Math.round(bottom - h)
-    ctx.fillStyle = '#15132B'
-    ctx.fillRect(x - 1, y - 1, w + 2, h + 2)
-    ctx.fillStyle = '#FBFAFF'
-    ctx.fillRect(x + 1, y + 1, w - 2, h - 2)
-    ctx.fillStyle = '#15132B'
+    ctx.fillStyle = INK
+    ctx.fillRect(x, y - 2, w, h + 4)
+    ctx.fillRect(x - 2, y, w + 4, h)
+    ctx.fillStyle = PAPER
+    ctx.fillRect(x, y, w, h)
+    ctx.fillStyle = INK
     ctx.textBaseline = 'middle'
-    ctx.fillText(text, x + 6, y + h / 2 + 1)
+    ctx.fillText(text, x + 8, y + h / 2)
   }
   function drawPreview(): void {
     timer = null
@@ -238,9 +221,6 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
     const a = art.cat.animations[beat.anim]
     const frame = reduceMotion ? 0 : frameAt(a, local)
     const f = a.frames[frame]!
-    // the floor line: the one line on the stage
-    ctx.fillStyle = getComputedStyle(stage).getPropertyValue('--floor').trim() || '#8a847a'
-    ctx.fillRect(0, FLOOR_Y, w, 1)
     const size = 96 * K
     const cx = Math.round(w / 2 + x)
     const left = cx - f.anchors[beat.dir].ground[0] * K

@@ -1,6 +1,7 @@
 // Shapes that cross the boundary between the main process and the pages. Types only.
 import type { WorldCommand, WorldEvent } from './behaviour/world'
-import type { SignId } from '@stray/protocol'
+import type { AccessoryId, CoatId, SignId } from '@stray/protocol'
+import type { ChatEntry } from './friends/chatLog'
 import type { FriendAction, ReportReason, Settings } from './settings/schema'
 
 export interface OverlayInit {
@@ -37,12 +38,21 @@ export interface RelayFriend {
   code: string
   name: string
   online: boolean
+  coat: CoatId
+  accessory: AccessoryId
+  /** messages not read yet */
+  unread: number
 }
 export interface RelayView {
   status: RelayStatus
   friends: RelayFriend[]
   code: string | null
+  /** false on a server without recovery keys (an older one, or your own) */
+  canRestore: boolean
+  /** Windows could not open the old sign-in, so this is a new cat */
+  signInLost: boolean
 }
+export type RestoreReply = 'ok' | 'bad' | 'not_found' | 'limit' | 'offline' | 'unavailable'
 interface GetResult {
   settings: Settings
   info: Info
@@ -73,9 +83,19 @@ export interface SettingsApi {
   addFriend(code: string): Promise<AddFriendReply>
   removeFriend(code: string): Promise<Settings>
   visit(code: string): Promise<string>
-  /** send a friend a sign; resolves to 'sent', 'offline' or 'unknown' */
-  sign(code: string, sign: SignId): Promise<string>
-  /** send a friend a sign; resolves to 'sent', 'offline' or 'unknown' */
+  /** opens the messages window with this friend */
+  message(code: string): Promise<string>
+  /** the recovery key as it is shown to a person, or null while the server does not know it */
+  key(): Promise<string | null>
+  /** asks where to save the key as a text file */
+  saveKey(): Promise<'saved' | 'cancelled' | 'failed'>
+  /** makes a new key; the old one stops working */
+  newKey(): Promise<string | null>
+  restore(key: string): Promise<RestoreReply>
+  /** the cat was moved to another computer: take it back, or start over with a new one */
+  bringBack(): Promise<RestoreReply>
+  startNew(): Promise<string>
+  /** send a friend a sign; resolves to 'sent', 'maybe' (they look offline), 'offline' or 'unknown' */
   sign(code: string, sign: SignId): Promise<string>
   respond(id: number, action: FriendAction): Promise<string>
   retryRelay(): Promise<string>
@@ -107,8 +127,42 @@ export interface IntroApi {
   get(): Promise<IntroState>
   set(patch: Partial<Settings>): Promise<Settings>
   addFriend(code: string): Promise<AddFriendReply>
+  /** brings a cat back with its recovery key */
+  restore(key: string): Promise<RestoreReply>
   /** closes the window and starts the cat */
   done(): Promise<string>
+}
+
+export interface ChatFriend {
+  code: string
+  name: string
+  online: boolean
+  coat: CoatId
+  accessory: AccessoryId
+  unread: number
+}
+export interface ChatView {
+  friends: ChatFriend[]
+  /** the conversation on show */
+  open: string | null
+  /** the sign being answered, until the answer is sent */
+  about: SignId | null
+  entries: ChatEntry[]
+  /** why nothing can be sent right now, or 'ok' */
+  state: 'ok' | 'off' | 'offline' | 'unavailable'
+}
+/** What the messages window may call. Exposed as window.stray by preloadChat.ts. */
+export interface ChatApi {
+  get(): Promise<ChatView>
+  open(code: string): Promise<string>
+  send(code: string, text: string, about: SignId | null): Promise<boolean>
+  retry(code: string, key: number): Promise<string>
+  /** deletes this conversation on this computer */
+  clear(code: string): Promise<string>
+  block(code: string): Promise<string>
+  report(code: string, reason: ReportReason): Promise<string>
+  turnOn(): Promise<string>
+  onView(fn: (v: ChatView) => void): void
 }
 
 interface InviteState {

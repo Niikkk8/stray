@@ -1,34 +1,46 @@
-/* Stray windows. Quiet Windows 11 chrome: neutral grounds, one ginger accent taken from the cat's
-   coat, 1 px hairlines, 6 px corners, a 4 px spacing grid. The cat is the only picture. */
+/* Stray's windows are the place the cat lives: a wall, a wooden ledge, and paper signs like the ones
+   it carries on the desktop. Three rules hold it together.
+   1. Awake means on, asleep means off: friends, switches, and your cat on the ledge.
+   2. A line is a floor. There is one only where a cat or an item stands on it.
+   3. A button is a key: it goes down when you press it, and a choice stays down.
+   One pixel of the lettering, the frames and the wood is 2 CSS px. Colours come from packages/art. */
+@font-face {
+  font-family: 'Jersey 10';
+  src: url('fonts/Jersey10.ttf') format('truetype');
+}
 :root {
-  color-scheme: light dark;
-  --ground: #f3f2f0;
-  --surface: #ffffff;
-  --raised: #ebe9e6;
-  --hover: #e4e2de;
-  --line: rgba(28, 26, 24, 0.1);
-  --line-strong: rgba(28, 26, 24, 0.22);
-  --text: #1c1a18;
-  --text-2: #57524c;
-  --text-3: #6b655e;
-  /* ginger: the coat's stripe and shadow tones (art/src/cat/palette.mjs) */
-  --accent: #a04b27;
-  --accent-hover: #8a3f20;
-  --on-accent: #ffffff;
-  --accent-soft: rgba(160, 75, 39, 0.1);
-  --danger: #b3261e;
-  --danger-hover: #96201a;
-  --on-danger: #ffffff;
-  --danger-soft: rgba(179, 38, 30, 0.07);
-  --ok: #2e7d32;
-  --wait: #8a6a00;
-  --focus: #1c1a18;
-  --floor: rgba(28, 26, 24, 0.28);
-  --stage: #ebe9e6;
-  --knob: #ffffff;
-  --radius: 6px;
-  --radius-lg: 8px;
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  color-scheme: light;
+  --ground: #fff4dc;
+  --wall: #8ec5bd;
+  --on-wall: #1b1426;
+  --text: #1b1426;
+  --text-2: #66544c;
+  --ink: #1b1426;
+  --key: #fffcf4;
+  --key-hover: #ffffff;
+  --key-lip: #d9c49a;
+  --key-down: #ecd9b0;
+  --field: #fffdf8;
+  --field-edge: #1b1426;
+  --field-in: #e6d4ae;
+  --theirs: #fffcf4;
+  --mine: #f8c48f;
+  --floor: #1b1426;
+  --off: #b9a98c;
+  --on: #6fae4f;
+  --good: #2b6434;
+  --bad: #a3262f;
+  --focus: #1b1426;
+  --typing: #b8622a;
+  /* the same in both themes, as on the desktop signs */
+  --ginger: #e18942;
+  --ginger-hover: #f09a55;
+  --ginger-lip: #b8622a;
+  --on-ginger: #1b1426;
+  --red: #b8323f;
+  --red-hover: #c93f4b;
+  --red-lip: #7a1f35;
+  --pixel: 'Jersey 10', 'Segoe UI', system-ui, sans-serif;
   font:
     14px/20px 'Segoe UI Variable Text',
     'Segoe UI',
@@ -36,32 +48,32 @@
     sans-serif;
   color: var(--text);
 }
+/* the same room at night */
 @media (prefers-color-scheme: dark) {
   :root {
-    --ground: #1c1b1a;
-    --surface: #272524;
-    --raised: #312f2d;
-    --hover: #3a3735;
-    --line: rgba(255, 250, 245, 0.08);
-    --line-strong: rgba(255, 250, 245, 0.2);
-    --text: #eeebe7;
-    --text-2: #b8b1aa;
-    --text-3: #a29b94;
-    /* ginger: the coat's base and light tones, bright enough to read on the dark ground */
-    --accent: #e18942;
-    --accent-hover: #f09a55;
-    --on-accent: #1c1208;
-    --accent-soft: rgba(225, 137, 66, 0.14);
-    --danger: #ff8f80;
-    --danger-hover: #ffa79b;
-    --on-danger: #2a0a06;
-    --danger-soft: rgba(255, 143, 128, 0.08);
-    --ok: #6cc070;
-    --wait: #e0b84a;
-    --focus: #eeebe7;
-    --floor: rgba(255, 250, 245, 0.3);
-    --stage: #242220;
-    --knob: #1c1208;
+    color-scheme: dark;
+    --ground: #211a2e;
+    --wall: #2f5468;
+    --on-wall: #fff4dc;
+    --text: #fbeed5;
+    --text-2: #c3b4ad;
+    --ink: #0c0812;
+    --key: #46395a;
+    --key-hover: #54456b;
+    --key-lip: #2f2540;
+    --key-down: #332845;
+    --field: #161020;
+    --field-edge: #8b7c9c;
+    --field-in: #0c0812;
+    --theirs: #3a2f4c;
+    --mine: #85502c;
+    --floor: #a294ae;
+    --off: #5b4f69;
+    --on: #4d8f3d;
+    --good: #8fd06c;
+    --bad: #ff9c94;
+    --focus: #fff4dc;
+    --typing: #e18942;
   }
 }
 
@@ -74,11 +86,14 @@ body {
   background: var(--ground);
 }
 body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   user-select: none;
 }
 ::selection {
-  background: var(--accent-soft);
-  color: var(--text);
+  background: var(--ginger);
+  color: var(--on-ginger);
 }
 [hidden] {
   display: none !important;
@@ -91,834 +106,959 @@ body {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+canvas,
+img {
+  display: block;
+  image-rendering: pixelated;
+}
 ::-webkit-scrollbar {
   width: 12px;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--line-strong);
-  border: 4px solid transparent;
-  border-radius: 6px;
-  background-clip: padding-box;
+  background: var(--off);
+  border: 2px solid var(--ground);
+  border-width: 0 4px 0 2px;
 }
-::-webkit-scrollbar-track {
-  background: transparent;
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-2);
 }
 
-/* ---------- type ---------- */
-h1,
+/* ---------- lettering ---------- */
+h2,
+h3,
+button,
+summary,
+kbd,
+.lbl,
+.pix,
+.collar {
+  font: 20px/20px var(--pixel);
+}
 h2 {
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  font-weight: 600;
-  margin: 0;
+  margin: 36px 0 12px;
+  font-size: 30px;
+  line-height: 28px;
 }
-h1 {
-  font-size: 16px;
-  line-height: 24px;
-}
-h2 {
-  font-size: 14px;
-  line-height: 20px;
-  margin: 24px 0 8px;
-}
-.tab > h2:first-child {
-  margin-top: 0;
+h3 {
+  margin: 20px 0 8px;
 }
 h2:focus {
   outline: none;
 }
-b,
-dt,
-.lbl {
-  font-weight: 600;
+.tab > h2:first-child,
+.step > h2:first-child {
+  margin-top: 0;
 }
 p {
   margin: 0;
+  max-width: 64ch;
+}
+b {
+  font-weight: 600;
+}
+.hint,
+.msg {
+  color: var(--text-2);
 }
 .hint {
-  color: var(--text-2);
-  margin-top: 4px;
+  margin: -4px 0 12px;
 }
-.opt .hint {
-  margin-top: 0;
+.msg {
+  margin-top: 8px;
 }
 .msg:empty {
   display: none;
 }
-.mono,
-output#myCode {
-  font-family: 'Cascadia Mono', Consolas, monospace;
-}
 
-/* ---------- controls ---------- */
+/* ---------- keys, fields, switches ---------- */
+/* a frame one pixel thick with its corners missing: four shadows, so the focus ring stays outside it */
 button,
 select,
-input {
-  font: inherit;
-  color: var(--text);
+input,
+textarea,
+.note,
+#list p {
+  --edge: var(--ink);
+  --in: 0 0 transparent;
+  margin: 2px;
+  border: 0;
+  border-radius: 0;
+  box-shadow:
+    inset var(--in),
+    0 -2px var(--edge),
+    0 2px var(--edge),
+    -2px 0 var(--edge),
+    2px 0 var(--edge);
 }
-button {
+button,
+select {
+  --lip: var(--key-lip);
+  --in: 0 -4px var(--lip);
   height: 32px;
-  padding: 0 12px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: 0 12px 4px;
+  background-color: var(--key);
+  color: var(--text);
   cursor: pointer;
   white-space: nowrap;
-  transition:
-    background-color 120ms var(--ease),
-    border-color 120ms var(--ease);
 }
-button:hover {
-  background: var(--raised);
+button:hover,
+select:hover {
+  background-color: var(--key-hover);
 }
-button:active {
-  background: var(--hover);
+button:active,
+button[aria-pressed='true'],
+button[aria-expanded='true'] {
+  --in: 0 2px var(--lip);
+  padding: 2px 12px 2px;
+  background-color: var(--key-down);
 }
 button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
+  --lip: var(--ginger-lip);
+  background-color: var(--ginger);
+  color: var(--on-ginger);
 }
 button.primary:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  background-color: var(--ginger-hover);
 }
-button.subtle {
-  border-color: transparent;
-  background: transparent;
+button.danger {
+  --lip: var(--red-lip);
+  background-color: var(--red);
+  color: #fff;
 }
-button.subtle:hover {
-  background: var(--raised);
+button.danger:hover {
+  background-color: var(--red-hover);
 }
 button.warn {
-  color: var(--danger);
+  color: var(--bad);
 }
-button.danger-fill {
-  background: var(--danger);
-  border-color: var(--danger);
-  color: var(--on-danger);
-  font-weight: 600;
+/* a word you can press: the key shows when you reach for it */
+button.plain:not(:hover, :active, [aria-expanded='true']) {
+  background-color: transparent;
+  box-shadow: none;
 }
-button.danger-fill:hover {
-  background: var(--danger-hover);
-  border-color: var(--danger-hover);
-}
-button:disabled,
-button.primary:disabled {
-  background: transparent;
-  border-color: var(--line);
-  color: var(--text-3);
-  font-weight: 400;
+button:disabled {
+  --in: 0 0 transparent;
+  --edge: var(--off);
+  background-color: transparent;
+  color: var(--text-2);
   cursor: default;
 }
-input,
-select {
-  height: 32px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
+:is(button, input, select, textarea, summary):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
 }
-input {
-  padding: 0 8px;
-  width: 100%;
+/* where you type, the frame itself lights up */
+:is(input:not([type='checkbox']), textarea):focus-visible {
+  --edge: var(--typing);
+  outline-color: var(--typing);
+  outline-offset: 2px;
+}
+input,
+textarea {
+  --edge: var(--field-edge);
+  --in: 0 2px var(--field-in);
   min-width: 0;
+  background: var(--field);
+  color: var(--text);
+  font: inherit;
+  caret-color: var(--ginger-lip);
   user-select: text;
 }
-input:focus {
-  border-color: var(--accent);
+input {
+  height: 32px;
+  padding: 2px 8px 0;
+}
+input.pix {
+  font: 20px/20px var(--pixel);
 }
 ::placeholder {
-  color: var(--text-3);
+  color: var(--text-2);
   opacity: 1;
 }
 select {
-  padding: 0 8px;
+  appearance: none;
+  padding-right: 32px;
+  background-image: url('pixels/down.svg');
+  background-repeat: no-repeat;
+  background-position: right 10px top 11px;
+  font: inherit;
 }
-select option {
-  background: var(--surface);
+option {
+  background: var(--field);
   color: var(--text);
 }
-button:focus-visible,
-input:focus-visible,
-select:focus-visible,
-summary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.row.wrap {
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-.row.end {
-  justify-content: flex-end;
-}
-.row.code {
-  flex-wrap: wrap;
-}
-#addForm input,
-#relayForm input {
-  flex: 1;
-}
-
-/* a quiet segmented control: the choice is a raised step, not a colour */
-.seg {
-  display: inline-flex;
-  padding: 2px;
-  gap: 2px;
-  border-radius: var(--radius);
-  background: var(--raised);
-}
-.seg button {
-  height: 28px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-2);
-}
-.seg button:hover {
-  color: var(--text);
-  background: transparent;
-}
-.seg button[aria-pressed='true'] {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--text);
-  font-weight: 600;
-}
-
-/* Windows 11 style switch */
-.toggle {
-  width: 40px;
+input[type='checkbox'] {
+  appearance: none;
+  width: 20px;
   height: 20px;
   padding: 0;
   flex: none;
-  border: 1px solid var(--text-2);
-  border-radius: 10px;
-  background: transparent;
-  position: relative;
-}
-.toggle:hover {
-  background: var(--raised);
-}
-.toggle::after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 12px;
-  height: 12px;
-  border-radius: 6px;
-  background: var(--text-2);
-  transition: transform 160ms var(--ease);
-}
-.toggle[aria-checked='true'] {
-  background: var(--accent);
-  border-color: var(--accent);
-}
-.toggle[aria-checked='true']:hover {
-  background: var(--accent-hover);
-}
-.toggle[aria-checked='true']::after {
-  transform: translateX(20px);
-  background: var(--knob);
-}
-
-/* ---------- groups of rows: cards with 2 px of ground between them, no lines ---------- */
-.group {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.opt,
-.group > li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 56px;
-  padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 2px;
-}
-.group > :first-child {
-  border-top-left-radius: var(--radius-lg);
-  border-top-right-radius: var(--radius-lg);
-}
-.group > :last-child {
-  border-bottom-left-radius: var(--radius-lg);
-  border-bottom-right-radius: var(--radius-lg);
-}
-.group > :last-child:has(+ [hidden]) {
-  border-bottom-left-radius: 2px;
-  border-bottom-right-radius: 2px;
-}
-.group > :has(+ [hidden]:last-child) {
-  border-bottom-left-radius: var(--radius-lg);
-  border-bottom-right-radius: var(--radius-lg);
-}
-.opt > div:first-child {
-  min-width: 0;
-}
-.fixed {
-  color: var(--text-2);
-  white-space: nowrap;
-}
-
-/* ---------- settings window ---------- */
-body.settings {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-}
-body.settings header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 56px;
-  padding: 0 24px;
-  flex: none;
-}
-.face {
-  width: 24px;
-  height: 24px;
-  image-rendering: pixelated;
-}
-nav {
-  display: flex;
-  gap: 4px;
-  margin-left: 24px;
-  align-self: stretch;
-}
-nav button {
-  position: relative;
-  height: auto;
-  border: 0;
-  background: transparent;
-  color: var(--text-2);
-  padding: 0 12px;
-}
-nav button:hover {
-  background: transparent;
-  color: var(--text);
-}
-nav button[aria-selected='true'] {
-  color: var(--text);
-  font-weight: 600;
-}
-nav button[aria-selected='true']::after {
-  content: '';
-  position: absolute;
-  left: 50%;
-  bottom: 10px;
-  width: 16px;
-  height: 3px;
-  margin-left: -8px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-nav button:focus-visible {
-  outline-offset: -6px;
-}
-body.settings main {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 8px 24px 24px;
-  scrollbar-gutter: stable;
-}
-
-/* ---------- the customise panel: the cat on its floor, then the choices ---------- */
-.stage {
-  height: 224px;
-  border-radius: var(--radius-lg);
-  background: var(--stage);
-  overflow: hidden;
-}
-.stage canvas {
-  display: block;
-  image-rendering: pixelated;
-}
-#customiseRoot .group {
-  margin-top: 12px;
-}
-.opt.fields {
-  justify-content: flex-start;
-  gap: 12px;
-}
-.opt.fields input {
-  width: 176px;
-  flex: none;
-}
-.opt.fields #sizeLabel {
-  margin-left: auto;
-}
-.opt.stack {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-.opt.stack .head {
-  display: flex;
-  justify-content: space-between;
-}
-.val {
-  color: var(--text-2);
-}
-.swatches {
-  display: flex;
-  gap: 8px;
-}
-.swatches button {
-  width: 66px;
-  height: 66px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
-  background: transparent;
-}
-.swatches button:hover {
-  background: var(--raised);
-}
-.swatches button[aria-pressed='true'] {
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-.swatches canvas {
-  display: block;
-  width: 64px;
-  height: 64px;
-  image-rendering: pixelated;
-}
-
-/* ---------- friends ---------- */
-.connection {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 0 4px;
-}
-.connection > div {
-  flex: 1;
-  min-width: 0;
-}
-.connection .hint {
-  margin: 0;
-}
-.connection .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  flex: none;
-  overflow: hidden;
-  color: transparent;
-  background: var(--text-3);
-  align-self: flex-start;
-  margin-top: 6px;
-}
-.connection[data-kind='connected'] .dot,
-.connection[data-kind='local'] .dot {
-  background: var(--ok);
-}
-.connection[data-kind='connecting'] .dot,
-.connection[data-kind='reconnecting'] .dot {
-  background: var(--wait);
-}
-.connection[data-kind='failed'] .dot {
-  background: var(--danger);
-}
-output#myCode {
-  font-size: 18px;
-  line-height: 32px;
-  height: 32px;
-  padding: 0 12px;
-  margin-right: 4px;
-  border-radius: var(--radius);
-  background: var(--raised);
-  user-select: text;
-}
-output#myCode.pending,
-.codeline output#myCode.pending {
-  font: inherit;
-  line-height: 32px;
-  color: var(--text-2);
-  background: none;
-  padding: 0;
-}
-.group > li {
-  flex-wrap: wrap;
-  justify-content: flex-start;
-  gap: 4px 8px;
-  min-height: 48px;
-  padding: 8px 8px 8px 16px;
-}
-li .who {
-  font-family: 'Cascadia Mono', Consolas, monospace;
-  font-weight: 600;
-}
-li .tag {
-  color: var(--text-2);
-  flex: 1 1 auto;
-}
-li button,
-li select {
-  height: 28px;
-}
-li button {
-  border-color: transparent;
-  background: transparent;
-}
-li button:hover {
-  background: var(--raised);
-}
-li button[aria-pressed='false'] {
-  color: var(--text-2);
-}
-li.empty {
-  color: var(--text-2);
-}
-li .dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 4px;
-  background: var(--text-3);
-}
-li .dot.on {
-  background: var(--ok);
-}
-.loot {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  min-height: 32px;
-  align-items: center;
-}
-.loot img {
-  width: 32px;
-  height: 32px;
-  image-rendering: pixelated;
-}
-.loot .none {
-  color: var(--text-2);
-}
-details.advanced {
-  margin-top: 24px;
-}
-details.advanced summary {
   cursor: pointer;
-  color: var(--text-2);
-  width: max-content;
 }
-details.advanced summary:hover {
-  color: var(--text);
+input[type='checkbox']:checked {
+  --in: 0 0 transparent;
+  background: var(--ginger) url('pixels/tick.svg') center / 16px no-repeat;
 }
-details.advanced[open] summary {
-  margin-bottom: 8px;
+input::-webkit-inner-spin-button {
+  display: none;
 }
-details.advanced .seg,
-#relayBox,
-#simRow {
-  margin-top: 12px;
-}
-
-/* ---------- preferences ---------- */
-.opt.quiet {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-}
-.qrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.quiet input[type='time'] {
-  width: auto;
-}
-
-/* ---------- about ---------- */
-.privacy {
-  margin: 8px 0 24px;
-}
-.privacy b {
-  display: block;
-  font-family: 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif;
-  font-size: 20px;
-  line-height: 28px;
-  margin-bottom: 8px;
-}
-.privacy p {
-  max-width: 60ch;
-}
-dl .opt {
-  justify-content: flex-start;
-  min-height: 44px;
-  padding: 10px 16px;
-}
-dt {
-  width: 88px;
-  flex: none;
-}
-dd {
-  margin: 0;
-  min-width: 0;
-}
-dd.mono {
-  word-break: break-all;
-  user-select: text;
-}
-.danger .opt button {
-  flex: none;
-}
-.opt.confirm {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
-  background: var(--danger-soft);
-}
-
-/* ---------- first run ---------- */
-body.intro,
-body.invite {
-  display: flex;
-  flex-direction: column;
-  height: 100vh;
-  background: var(--surface);
-}
-body.intro main {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 24px 24px 12px;
-}
-.step-head {
-  margin-bottom: 12px;
-}
-body.intro h2,
-body.invite h2 {
-  font-size: 20px;
-  line-height: 28px;
-  margin: 0;
-}
-body.intro .stage {
-  height: 208px;
-  background: var(--ground);
-}
-body.intro #heroSlot .stage {
-  height: 264px;
-}
-#heroSlot {
-  margin-bottom: 24px;
-}
-body.intro main {
-  display: flex;
-  flex-direction: column;
-}
-body.intro .step {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-}
-#heroSlot3 {
-  margin-bottom: 20px;
-}
-.codeline output#myCode {
-  font-size: 28px;
-  line-height: 36px;
-  height: auto;
-  padding: 0;
-  margin-right: auto;
-  background: none;
-}
-.later {
-  margin-top: 24px;
-}
-.lead {
-  margin-bottom: 12px;
-}
-.points {
-  list-style: none;
-  margin: 0 0 20px;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-.points li {
-  color: var(--text-2);
-  padding-left: 16px;
-  position: relative;
-}
-.points li::before {
-  content: '';
-  position: absolute;
-  left: 2px;
-  top: 9px;
-  width: 4px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--text-3);
-}
-.promise {
-  color: var(--text);
-}
-body.intro .opt {
-  background: var(--ground);
-  border-color: transparent;
-}
-body.intro .swatches button[aria-pressed='true'] {
-  background: var(--accent-soft);
-}
-body.intro .lbl {
-  display: block;
-}
-body.intro label.lbl {
-  margin: 20px 0 8px;
-}
-body.intro .opt .lbl {
-  margin: 0;
-}
-#step3 .lead {
-  margin-bottom: 12px;
-}
-#step3 .msg {
-  margin-top: 8px;
+input::-webkit-calendar-picker-indicator {
+  display: none;
 }
 .check {
   display: flex;
   align-items: center;
-  gap: 12px;
-  margin: 0 0 4px;
+  gap: 8px;
   cursor: pointer;
 }
-.check input {
-  width: 20px;
-  height: 20px;
-  margin: 0;
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+form.row {
+  flex-wrap: nowrap;
+}
+form.row input {
+  flex: 1;
+}
+/* keys side by side, one of them down */
+.keys {
+  display: flex;
+  gap: 2px;
+}
+.keys button[aria-pressed='true'] {
+  --lip: var(--ginger-lip);
+  background-color: var(--ginger);
+  color: var(--on-ginger);
+}
+
+/* a gap your cat looks out of: it wakes up on the side that means on */
+.toggle {
+  --in: 0 2px rgb(0 0 0 / 0.25);
+  width: 52px;
+  height: 22px;
+  padding: 0;
+  background-color: var(--off);
+}
+.toggle:is(:hover, :active) {
+  --in: 0 2px rgb(0 0 0 / 0.25);
+  padding: 0;
+  background-color: var(--off);
+}
+.toggle[aria-checked='true'] {
+  background-color: var(--on);
+}
+.toggle canvas {
+  margin-left: 2px;
+  width: 28px;
+  height: 22px;
+  margin-top: -4px;
+  transition: transform 120ms steps(4);
+}
+.toggle:hover canvas {
+  margin-top: -6px;
+}
+.toggle[aria-checked='true'] canvas {
+  transform: translateX(22px);
+}
+
+/* ---------- the wall and the ledge ---------- */
+.wall,
+.stage {
+  position: relative;
+  z-index: 1;
   flex: none;
-  accent-color: var(--accent);
+  background: var(--wall);
+}
+.wall::after,
+.stage::after,
+.loot::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: auto 0 -2px;
+  height: 22px;
+  background: url('../assets/fx/scene-ledge-mid.png') 0 0 / 32px 22px;
+  image-rendering: pixelated;
+}
+.loot::after {
+  background:
+    url('../assets/fx/scene-ledge-left.png') 0 0 / 10px 22px no-repeat,
+    url('../assets/fx/scene-ledge-right.png') 100% 0 / 10px 22px no-repeat,
+    url('../assets/fx/scene-ledge-mid.png') 0 0 / 32px 22px;
+}
+header.wall {
+  height: 108px;
+}
+/* the tabs are signs planted on the ledge; the one you are at stands up */
+nav {
+  position: absolute;
+  left: 24px;
+  bottom: 34px;
+  display: flex;
+  gap: 8px;
+}
+nav button {
+  position: relative;
+  --in: 0 -2px var(--lip);
+  height: 32px;
+  padding: 0 12px 2px;
+}
+nav button::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: calc(100% + 2px);
+  left: calc(50% - 3px);
+  width: 6px;
+  height: 14px;
+  background: #8a5a34;
+  box-shadow:
+    -2px 0 var(--ink),
+    2px 0 var(--ink);
+}
+nav button[aria-selected='true'] {
+  --lip: var(--ginger-lip);
+  bottom: 8px;
+  background-color: var(--ginger);
+  color: var(--on-ginger);
+}
+nav button[aria-selected='true']::after {
+  height: 22px;
+}
+#sitter {
+  position: absolute;
+  right: 20px;
+  bottom: 16px;
+}
+/* on its own page it has walked down to the big ledge */
+[data-tab='cat'] #sitter {
+  display: none;
+}
+
+/* ---------- settings ---------- */
+main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 28px 24px 32px;
+}
+.settings main {
+  scrollbar-gutter: stable;
+}
+.settings[data-tab='cat'] main {
+  padding-top: 0;
+  scrollbar-gutter: auto;
+}
+
+/* your cat */
+.stage {
+  height: 236px;
+  margin: 0 -24px 20px;
+}
+.pick {
+  display: grid;
+  grid-template-columns: 72px 1fr;
+  align-items: center;
+  margin-top: 20px;
+}
+.pick .val {
+  display: block;
+  color: var(--text-2);
+  font:
+    14px/20px 'Segoe UI Variable Text',
+    'Segoe UI',
+    sans-serif;
+}
+.pick #name {
+  width: 176px;
+}
+.pick #sizeLabel {
+  margin-left: auto;
+}
+.swatches {
+  display: flex;
+  border-bottom: 2px solid var(--floor);
+}
+.swatches button {
+  width: 68px;
+  height: 66px;
+  margin: 0;
+  padding: 2px 2px 0;
+  background: none;
+  box-shadow: none;
+}
+.swatches button:hover {
+  background: var(--key-down);
+}
+.swatches button[aria-pressed='true'] {
+  background: var(--wall);
+  box-shadow:
+    0 -2px var(--floor),
+    -2px 0 var(--floor),
+    2px 0 var(--floor);
+}
+
+/* friends */
+.connection {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+.connection:is([data-kind='connected'], [data-kind='local']) {
+  display: none;
+}
+.connection b {
+  font: 20px/20px var(--pixel);
+}
+#moved {
+  margin: -8px 0 24px;
+}
+.note {
+  padding: 12px 16px;
+  background: var(--key);
+}
+#signInLost {
+  margin-bottom: 24px;
+}
+.invite-row {
+  display: grid;
+  grid-template-columns: 248px 1fr;
+  gap: 32px;
+}
+.invite-row > * {
+  min-width: 0;
+}
+.invite-row h2 {
+  margin-top: 0;
+}
+/* the code is a collar tag: gold, with ears (packages/art, ui-badge) */
+.collar {
+  display: block;
+  width: max-content;
+  min-width: 200px;
+  height: 48px;
+  padding: 2px 8px 0;
+  border: solid transparent;
+  border-width: 14px 16px 12px 14px;
+  border-image: url('../assets/fx/ui-badge.png') 7 8 6 7 fill;
+  image-rendering: pixelated;
+  color: #1b1426;
+  text-align: center;
+  white-space: nowrap;
+  user-select: text;
+}
+.invite-row .collar {
+  margin-bottom: 10px;
+}
+#friendList {
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* a friend: their cat on its floor, who they are, what you can do */
+#friendList li {
+  display: grid;
+  grid-template-columns: 88px 1fr auto;
+  align-items: center;
+  column-gap: 12px;
+  border-bottom: 2px solid var(--floor);
+}
+#friendList li + li {
+  margin-top: 6px;
+}
+#friendList .cat {
+  align-self: end;
+}
+#friendList li.empty {
+  display: block;
+  padding: 16px 0;
+  color: var(--text-2);
+}
+.who {
+  min-width: 0;
+}
+.who b {
+  display: block;
+  overflow: hidden;
+  font: 20px/24px var(--pixel);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tag,
+.code {
+  color: var(--text-2);
+}
+li .who .code {
+  display: block;
+  user-select: text;
+}
+.tag.on,
+#where.on {
+  color: var(--good);
+}
+.acts {
+  display: flex;
+  gap: 8px;
+}
+.acts .plain {
+  margin: 2px -4px;
+  padding-inline: 10px;
+}
+.under {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+}
+.signrow canvas {
+  display: inline-block;
+  width: 16px;
+  height: 16px;
+  margin: 0 8px 0 0;
+  vertical-align: -2px;
+}
+button[aria-label='heart'] canvas {
+  margin: 0;
+}
+/* what your cat brought home stands on a shelf */
+.loot {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0 8px;
+  min-height: 60px;
+  padding: 0 12px 18px;
+}
+.loot .none {
+  padding-bottom: 12px;
+  color: var(--text-2);
+}
+#keyBox {
+  display: grid;
+  gap: 12px;
+}
+#keyText {
+  user-select: all;
+}
+details {
+  margin-top: 36px;
+}
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  cursor: pointer;
+}
+summary::before {
+  content: '';
+  width: 12px;
+  height: 12px;
+  background: currentColor;
+  mask: url('pixels/right.svg') center / 12px no-repeat;
+}
+details[open] summary {
+  margin-bottom: 12px;
+}
+details[open] summary::before {
+  mask-image: url('pixels/down-mask.svg');
+}
+details .hint {
+  margin-top: 0;
+}
+#relayBox {
+  margin-top: 12px;
+}
+
+/* preferences: the switch comes first, so it sits next to what it switches */
+.opt {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  column-gap: 12px;
+  overflow-wrap: anywhere;
+}
+.opt + .opt {
+  margin-top: 16px;
+}
+.opt p {
+  grid-column: 2;
+  color: var(--text-2);
+}
+.opt b {
+  grid-column: 2;
+}
+.opt > button {
+  grid-area: 1 / 1 / span 2;
+  align-self: start;
+}
+.opt > button:not(.toggle) {
+  grid-area: 1 / 3 / span 2;
+}
+.opt.say {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-left: 68px;
+}
+.say span {
+  color: var(--text-2);
+}
+.say input {
+  width: auto;
+}
+kbd {
+  font-size: 20px;
+  line-height: 16px;
+  color: var(--text);
+}
+.remind {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 20px;
+}
+#reminderText {
+  flex: 1;
+}
+#reminderMin {
+  width: 48px;
+  text-align: center;
+}
+
+/* about */
+dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 20px;
+  margin: 24px 0;
+}
+dt {
+  font-weight: 600;
+}
+dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#about p + p {
+  margin-top: 8px;
+}
+.over {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 16px;
+}
+#about .over p {
+  margin: 0;
+  color: var(--text-2);
+}
+#confirm {
+  margin-top: 20px;
+}
+#confirm .row {
+  margin-top: 12px;
+}
+
+/* ---------- first run ---------- */
+#scene {
+  flex: none;
+}
+#scene .stage {
+  height: 316px;
+  margin: 0;
+}
+[data-step='2'] #scene .stage,
+[data-step='3'] #scene .stage {
+  height: 236px;
+}
+.moves {
+  align-items: baseline;
+}
+.moves dt {
+  font: 20px/20px var(--pixel);
+}
+.codeline .collar {
+  margin-right: auto;
+}
+.step details {
+  margin: 24px 0;
 }
 footer {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 16px 24px;
-  background: var(--ground);
   flex: none;
+  padding: 12px 24px 20px;
 }
-footer .count {
-  color: var(--text-2);
+.intro footer button,
+.invite footer button {
+  min-width: 88px;
+}
+/* one print for each step taken */
+.paws {
+  display: flex;
+  gap: 8px;
   margin-right: auto;
 }
-footer button {
-  min-width: 96px;
+.paws i {
+  width: 36px;
+  height: 28px;
+  background: url('../assets/fx/fx-paw-3.png') center / 36px 28px;
+  image-rendering: pixelated;
+}
+.paws i:nth-child(even) {
+  translate: 0 -6px;
+}
+[data-step='1'] .paws i:nth-child(1),
+[data-step='2'] .paws i:nth-child(-n + 2),
+[data-step='3'] .paws i {
+  background-image: url('../assets/fx/fx-paw-1.png');
+}
+
+/* fresh prints are too dark for the night ground */
+@media (prefers-color-scheme: dark) {
+  [data-step='1'] .paws i:nth-child(1),
+  [data-step='2'] .paws i:nth-child(-n + 2),
+  [data-step='3'] .paws i {
+    background-image: url('../assets/fx/fx-paw-2.png');
+  }
 }
 
 /* ---------- the invite question ---------- */
-body.invite main {
-  flex: 1;
-  padding: 24px;
+.invite .wall {
+  height: 104px;
 }
-body.invite h2 {
-  margin-bottom: 8px;
+.invite #who {
+  position: absolute;
+  left: 20px;
+  bottom: 16px;
 }
-body.invite #note {
-  color: var(--text-2);
+.invite main {
+  padding-block: 20px 0;
 }
-body.invite #result {
+.invite h2 {
+  margin: 0 0 12px;
+}
+.invite #result {
   margin-top: 8px;
 }
-body.invite #result:empty {
+.invite #result:empty {
   display: none;
 }
-body.invite footer {
+.invite footer {
   justify-content: flex-end;
+}
+
+/* ---------- messages: the friends' cats sit on the ledge, the talk is under it ---------- */
+.chat .wall {
+  min-height: 130px;
+}
+#cats {
+  display: flex;
+  padding: 10px 12px 16px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+#cats .cat {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 2px;
+  width: 92px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--on-wall);
+}
+#cats .cat:focus-visible {
+  outline-offset: -2px;
+}
+#cats .name {
+  max-width: 84px;
+  margin: 2px;
+  padding: 0 6px;
+  overflow: hidden;
+  line-height: 22px;
+  text-overflow: ellipsis;
+}
+#cats [aria-selected='true'] .name {
+  background: #fff4dc;
+  box-shadow:
+    0 -2px #1b1426,
+    0 2px #1b1426,
+    -2px 0 #1b1426,
+    2px 0 #1b1426;
+  color: #1b1426;
+}
+#cats .badge {
+  position: absolute;
+  right: 6px;
+  top: 32px;
+  min-width: 18px;
+  padding: 0 4px;
+  background: var(--red);
+  box-shadow:
+    0 -2px #1b1426,
+    0 2px #1b1426,
+    -2px 0 #1b1426,
+    2px 0 #1b1426;
+  color: #fff;
+  line-height: 18px;
+}
+.chat main {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.whobar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 6px 2px 16px;
+}
+#who {
+  overflow: hidden;
+  font: 20px/24px var(--pixel);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#where {
+  margin-right: auto;
+  color: var(--text-2);
+}
+#moreBox {
+  padding: 4px 14px 8px;
+}
+#list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px 12px;
+  overflow-y: auto;
+  list-style: none;
+}
+#list:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+#list > :first-child {
+  margin-top: auto;
+}
+#list li {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+#list li.mine {
+  align-items: flex-end;
+}
+#list p {
+  max-width: 80%;
+  padding: 6px 10px;
+  background: var(--theirs);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+#list .mine p {
+  background: var(--mine);
+}
+#list time {
+  align-self: center;
+  margin: 8px 0;
+}
+#list :is(time, .quote, .status),
+#left {
+  color: var(--text-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+#list .quote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 2px;
+}
+.quote canvas {
+  width: 16px;
+  height: 16px;
+}
+#list .status {
+  margin: 4px 2px 0;
+}
+#list .failed,
+#left.over {
+  color: var(--bad);
+}
+#list .empty,
+#nobody {
+  color: var(--text-2);
+}
+#nobody {
+  padding: 24px;
+}
+.chat footer {
+  display: block;
+  padding: 0 14px 12px;
+}
+#form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+#text {
+  flex: 1;
+  padding: 7px 8px 5px;
+  resize: none;
+}
+#left:not(:empty) {
+  display: block;
+  margin: 6px 2px 0;
+}
+.about,
+.state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--text-2);
 }
 
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
-    animation: none !important;
   }
 }
-
-/* ---------- signs, on a friend's row ---------- */
-#friendList li {
-  flex-wrap: wrap;
-}
-#friendList .signs {
-  flex-basis: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 8px 0 4px;
-}
-#friendList .signs button {
-  border-radius: 999px;
-}
-#friendList .signs button:hover {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-/* ---------- a reminder of your own ---------- */
-.remind {
-  display: grid;
-  gap: 12px;
-  margin-top: 8px;
-  padding: 12px 16px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-}
-.remind input#reminderText {
-  width: 100%;
-}
-.remind-when {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.remind-when input#reminderMin {
-  width: 72px;
-}
-.remind-when .again {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-}
-.remind-when button {
-  margin-left: auto;
-}
-
-/* who and what on their own lines, the buttons together underneath */
-#friendList li .tag {
-  flex: 1 1 100%;
-}
-#friendList .signs {
-  order: 1;
-}
-.remind-when .again input {
-  width: 16px;
-  height: 16px;
-  min-height: 0;
-  flex: 0 0 auto;
-  margin: 0;
-  accent-color: var(--accent);
-}
-.remind-when .again {
-  white-space: nowrap;
-}
-#friendList .signs button {
-  border: 1px solid var(--line-strong);
-  padding: 4px 12px;
+/* Windows contrast themes drop shadows, and the frames are shadows */
+@media (forced-colors: active) {
+  button,
+  select,
+  input,
+  textarea,
+  .note,
+  #list p {
+    border: 1px solid;
+  }
+  :is(button[aria-pressed='true'], nav [aria-selected='true'], .toggle[aria-checked='true']) {
+    background: Highlight;
+  }
 }

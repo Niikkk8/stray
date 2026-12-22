@@ -1,9 +1,10 @@
 // Electron main process: windows, tray, settings file, friends session, cursor polling, and the
-// --capture / --selftest checks. No network calls, no telemetry.
+// --capture / --selftest checks. No telemetry; the only network traffic is the friends layer's.
 
 import {
   app,
   BrowserWindow,
+  dialog,
   ipcMain,
   globalShortcut,
   Menu,
@@ -26,16 +27,20 @@ import { pathToFileURL } from 'node:url'
 import { APP_NAME, APP_VERSION, LICENSE_LINE, PRIVACY_DETAIL, PRIVACY_TITLE } from '../brand'
 import type { WorldCommand } from '../behaviour/world'
 import { FriendsSession } from '../friends/session'
-import { DEMO_FRIEND, LocalSimulator } from '../friends/simulator'
+import { DEMO_FRIEND, DEMO_ROWS, LocalSimulator } from '../friends/simulator'
 import { AutoVisits } from '../friends/autoVisits'
 import { RelayTransport } from '../friends/relay/transport'
-import { SupabaseTransport } from '../friends/supabase'
-import { sessionStorage } from './sessionStorage'
-import { DEFAULT_APPEARANCE, normalizeCode, type Appearance } from '@stray/protocol'
-import { realClock, type FriendsTransport, type Me } from '../friends/transport'
+import { SupabaseTransport, type RestoredCat } from '../friends/supabase'
+import { Chat } from '../friends/chat'
+import { ChatLog } from '../friends/chatLog'
+import { Secrets } from './secrets'
+import { DEFAULT_APPEARANCE, formatRecoveryKey, normalizeCode, type Appearance } from '@stray/protocol'
+import { realClock, type ChatIn, type FriendsTransport, type Me } from '../friends/transport'
+import { MOVED } from '../friends/moved'
 import {
   addFriend,
   addLoot,
+  allowsVisits,
   applyPatch,
   blockCode,
   redactSettings,
@@ -45,6 +50,7 @@ import {
   setAllowVisits,
   SIZES,
   unblockCode,
+  type ReportReason,
   type Settings
 } from '../settings/schema'
 import { PRESETS, answerReminder, nextDue, withReminder } from '../settings/reminders'
@@ -57,9 +63,12 @@ import { addFriendMessage } from '../renderer/messages'
 import { CH } from '../ipc/channels'
 import { MAX_CODE_INPUT } from '../settings/schema'
 import {
+  parseChatRetry,
+  parseChatSend,
   parseCodeArg,
   parseHit,
   parseInviteAnswer,
+  parseKeyArg,
   parseNothing,
   parsePrefs,
   parseSignArg,
@@ -71,6 +80,7 @@ import {
 } from '../ipc/validate'
 import {
   CSP_HEADER,
+  chatWindowOptions,
   introWindowOptions,
   inviteWindowOptions,
   overlayWindowOptions,
@@ -81,9 +91,17 @@ import {
 } from './policy'
 import { hardenSession, installGlobalGuards, senderIsPage } from './security'
 import { sameRect, stripBounds } from './geometry'
-import type { AddFriendReply, IntroState, InviteResult, OverlayInit } from '../shared'
+import type {
+  AddFriendReply,
+  ChatFriend,
+  ChatView,
+  IntroState,
+  InviteResult,
+  OverlayInit,
+  RestoreReply
+} from '../shared'
 import type { Consent } from '../friends/session'
-import type { RelayView } from '../shared'
+import type { RelayFriend, RelayView } from '../shared'
 import { Logger } from './log'
 import { SettingsStore } from './store'
 import { safeStorageCodec } from './safe'
@@ -119,6 +137,13 @@ let overlay: BrowserWindow | null = null
 let settingsWin: BrowserWindow | null = null
 let introWin: BrowserWindow | null = null
 let inviteWin: BrowserWindow | null = null
+let chatWin: BrowserWindow | null = null
+/** the conversation the messages window shows, and the sign being answered in it */
+let chatOpen: string | null = null
+let chatAbout: SignId | null = null
+let secrets: Secrets
+let chatLog: ChatLog
+let chat: Chat
 /** the code the invite window is asking about, until answered */
 let inviteCode: string | null = null
 /** an invite that arrived while the intro was open or the app was still starting */
@@ -400,6 +425,7 @@ function myCode(): string | null {
 }
 
 function pushSettings(): void {
+  pushChat()
   overlay?.webContents.send(CH.overlaySettings, redactSettings(settings()))
   if (settingsWin && !settingsWin.isDestroyed())
     settingsWin.webContents.send(CH.settingsChanged, redactSettings(settings()))
@@ -430,6 +456,7 @@ function applyChanges(prev: Settings): void {
     pushRelay()
   } else if (prev.catName !== s.catName || prev.coat !== s.coat || prev.accessory !== s.accessory)
     void relay?.updateMe(me())
+  if (prev.chat !== s.chat) chat.tellServer()
   if (prev.autoVisits !== s.autoVisits && auto) {
     if (s.autoVisits) auto.start()
     else auto.stop()
@@ -463,10 +490,15 @@ function onlineCodes(): string[] {
   return friendCodes().filter((c) => transport.isOnline(c))
 }
 
+/** What to call a friend in a sentence: their cat's name, or the code while we do not know it. */
+function nameOf(code: string): string {
+  return friendRows().find((f) => f.code === code)?.name || code
+}
+
 function sendCat(code: string): string {
   const r = session.visitFriend(code)
   if (r === 'busy') notify('A visit is already going on.')
-  if (r === 'offline') notify(`${code} is offline.`)
+  if (r === 'offline') notify(`${nameOf(code)} is offline.`)
   return r
 }
 
@@ -500,7 +532,8 @@ let showing: string | null = null
 function sayTo(code: string, sign: SignId): string {
   const r = session.sendSign(code, sign)
   // a pop-up only when it did not go
-  if (r !== 'sent') notify(r === 'offline' ? `${code} is offline.` : 'Not a friend yet.')
+  if (r === 'maybe') notify(`Sent, but ${nameOf(code)} looks offline. A sign is not kept for later, a message is.`)
+  else if (r !== 'sent') notify(r === 'offline' ? `${nameOf(code)} is offline.` : 'Not a friend yet.')
   return r
 }
 
@@ -525,11 +558,11 @@ function tickReminders(): void {
 
 function onReply(code: string, reply: ReplyId): void {
   // the cat holds the answer up. A reminder on screen is not replaced, so then say it in a pop-up
-  if (showing) notify(`${code} says: ${REPLY_TEXT[reply]}`)
+  if (showing) notify(`${nameOf(code)} says: ${REPLY_TEXT[reply]}`)
   else
     toWorld({
       type: 'homeSign',
-      sign: { id: 'reply', title: REPLY_TEXT[reply], sub: `${code} says`, buttons: [], ms: 8000 }
+      sign: { id: 'reply', title: REPLY_TEXT[reply], sub: `${nameOf(code)} says`, buttons: [], ms: 8000 }
     })
 }
 
@@ -568,17 +601,23 @@ function catActions(): MenuItemConstructorOptions[] {
     },
     { type: 'separator' },
     {
+      label: 'Message',
+      submenu: friends.length
+        ? friends.map((c) => ({ label: nameOf(c) + unreadMark(c), click: () => openChat(c) }))
+        : none
+    },
+    {
       label: 'Send a sign to',
       submenu: friends.length
         ? friends.map((c) => ({
-            label: c,
+            label: nameOf(c),
             submenu: SIGNS.map((sign) => ({ label: SIGN_TEXT[sign], click: () => sayTo(c, sign) }))
           }))
         : none
     },
     {
       label: 'Send your cat to visit',
-      submenu: friends.length ? friends.map((c) => ({ label: c, click: () => void sendCat(c) })) : none
+      submenu: friends.length ? friends.map((c) => ({ label: nameOf(c), click: () => void sendCat(c) })) : none
     },
     {
       label: 'Remind me',
@@ -594,9 +633,13 @@ function buildTrayMenu(): void {
   if (!tray) return
   const s = settings()
   const d = dnd()
-  tray.setToolTip(`${s.catName} (${APP_NAME}): ${stateText()}\n${connectionLine()}`)
+  const unread = friendCodes().reduce((n, c) => n + chatLog.unread(c), 0)
+  tray.setToolTip(
+    `${s.catName} (${APP_NAME}): ${stateText()}\n${connectionLine()}` + (unread ? `\n${unread} unread` : '')
+  )
   const items: MenuItemConstructorOptions[] = [
     { label: `Open ${APP_NAME}`, click: openSettings },
+    ...(unread ? [{ label: `Messages (${unread} unread)`, click: () => openChat() }] : []),
     { type: 'separator' },
     // a status line, never a button
     { label: d.label ?? `${s.catName} is ${stateText()}`, enabled: false },
@@ -670,27 +713,236 @@ function me(): Me {
   return { userId: s.localId!, code: s.friendCode!, name: s.catName, appearance }
 }
 
+/** What each window was last sent. The friends list is read every 15 s and is nearly always the same. */
+const lastSent = { relay: '', chat: '' }
+function isNews(what: keyof typeof lastSent, view: unknown): boolean {
+  const now = JSON.stringify(view)
+  if (now === lastSent[what]) return false
+  lastSent[what] = now
+  return true
+}
+
 function pushRelay(): void {
-  if (settingsWin && !settingsWin.isDestroyed()) settingsWin.webContents.send(CH.settingsRelay, relayView())
+  if (settingsWin && !settingsWin.isDestroyed()) {
+    const view = relayView()
+    if (isNews('relay', view)) settingsWin.webContents.send(CH.settingsRelay, view)
+  }
+  pushChat()
   buildTrayMenu()
 }
 
-function relayView(): RelayView {
-  // only what the settings page shows: no user ids, no looks
-  const friends = (relay?.friends ?? []).map((f) => ({
+/** The friends as the pages and menus show them. A check run has no server, so it shows made-up ones. */
+function friendRows(): RelayFriend[] {
+  const rows = relay ? relay.friends : CHECK_RUN ? DEMO_ROWS : []
+  // only what the pages show: no user ids
+  return rows.map((f) => ({
     id: f.id,
     kind: f.kind,
     code: f.code,
     name: f.name,
-    online: f.online
+    online: f.online,
+    coat: f.appearance.coat,
+    accessory: f.appearance.accessory,
+    unread: chatLog.unread(f.code)
   }))
-  return { status: relay?.status ?? { state: 'idle' }, friends, code: relay?.code ?? settings().relayCode }
+}
+
+function relayView(): RelayView {
+  const demo: RelayView['status'] = CHECK_RUN ? { state: 'connected', code: 'biscuit-comet-23' } : { state: 'idle' }
+  return {
+    status: relay?.status ?? demo,
+    friends: friendRows(),
+    code: relay ? (relay.code ?? settings().relayCode) : CHECK_RUN ? 'biscuit-comet-23' : null,
+    canRestore: relay ? relay.kind === 'supabase' && relay.chatReady : CHECK_RUN,
+    // saving the new cat's key means the person has moved on
+    signInLost: secrets.signInLost && !settings().keySaved
+  }
+}
+
+// ---------- messages ----------
+function unreadMark(code: string): string {
+  const n = chatLog.unread(code)
+  return n ? ` (${n} unread)` : ''
+}
+
+function chatFriends(): ChatFriend[] {
+  return friendRows()
+    .filter((f) => f.kind === 'friend')
+    .map(({ code, name, online, coat, accessory, unread }) => ({ code, name, online, coat, accessory, unread }))
+}
+
+function chatView(): ChatView {
+  const friends = chatFriends()
+  // unfriended while the window was open
+  if (chatOpen && !friends.some((f) => f.code === chatOpen)) chatOpen = null
+  chatOpen ??= friends.find((f) => f.unread > 0)?.code ?? friends[0]?.code ?? null
+  const online = relay ? relay.status.state === 'connected' : CHECK_RUN
+  return {
+    friends,
+    open: chatOpen,
+    about: chatAbout,
+    entries: chatOpen ? [...chatLog.entries(chatOpen)] : [],
+    state: !settings().chat ? 'off' : !online ? 'offline' : !chat.ready ? 'unavailable' : 'ok'
+  }
+}
+
+/** Being looked at: open, on this friend and in front. */
+function chatSeen(code: string): boolean {
+  return !!chatWin && !chatWin.isDestroyed() && chatWin.isFocused() && chatOpen === code
+}
+
+function pushChat(): void {
+  if (!chatWin || chatWin.isDestroyed()) return
+  const view = chatView()
+  if (isNews('chat', view)) chatWin.webContents.send(CH.chatChanged, view)
+}
+
+function openChat(code?: string, about: SignId | null = null): void {
+  if (code) {
+    chatOpen = code
+    chatAbout = about
+  }
+  if (chatWin && !chatWin.isDestroyed()) {
+    pushChat()
+    chatWin.show()
+    chatWin.focus()
+    if (chatOpen) chat.read(chatOpen)
+    return
+  }
+  chatWin = new BrowserWindow(
+    chatWindowOptions({
+      preload: join(ROOT, 'dist', 'preloadChat.js'),
+      packaged: app.isPackaged,
+      dark: nativeTheme.shouldUseDarkColors,
+      title: 'Messages',
+      icon: trayIcon()
+    })
+  )
+  chatWin.setMenuBarVisibility(false)
+  chatWin.webContents.on('console-message', (e) => {
+    if (e.level === 'warning' || e.level === 'error') log.log(`messages: ${e.message}`)
+  })
+  chatWin.once('ready-to-show', () => {
+    if (CHECK_RUN) chatWin?.showInactive()
+    else chatWin?.show()
+  })
+  chatWin.on('focus', () => {
+    if (chatOpen) chat.read(chatOpen)
+  })
+  chatWin.on('closed', () => {
+    chatWin = null
+    chatOpen = null
+    chatAbout = null
+  })
+  void chatWin.loadURL(PAGE_URL.chat)
+}
+
+/** The friend's cat walks in with the message, unless you asked for quiet. It is in Messages either way. */
+function onChatArrived(code: string, messages: ChatIn[]): void {
+  log.log(`messages: ${messages.length} new from ${code}`)
+  if (chatSeen(code)) return chat.read(code)
+  const f = friendRows().find((x) => x.code === code)
+  if (!f || paused || hiddenNow() || dnd().active || !allowsVisits(settings(), code)) return
+  toWorld({
+    type: 'noteArrive',
+    id: `note:${code}`,
+    text: messages[messages.length - 1]!.text,
+    look: { name: f.name, coat: f.coat, accessory: f.accessory }
+  })
+}
+
+// ---------- the recovery key ----------
+function onRestored(cat: RestoredCat): void {
+  log.log('a cat came back with its recovery key')
+  secrets.catFound()
+  update({
+    ...settings(),
+    catName: cat.name,
+    coat: cat.appearance.coat,
+    accessory: cat.appearance.accessory,
+    relayCode: cat.code,
+    // whoever has just used the key has it
+    keySaved: true
+  })
+}
+
+async function restoreCat(key?: string): Promise<RestoreReply> {
+  if (relay?.kind !== 'supabase') return 'unavailable'
+  // the intro can ask before the first connection is up
+  for (let i = 0; i < 20 && relay.status.state === 'connecting'; i++) await sleep(500)
+  const r = await relay.restore(key)
+  log.log(`recovery key: ${r}`)
+  pushRelay()
+  return r
+}
+
+function shownKey(): string | null {
+  const key = relay?.kind === 'supabase' ? relay.recoveryKey() : CHECK_RUN ? '0123456789abcdefghjkmnpqrstv' : null
+  return key && formatRecoveryKey(key)
+}
+
+async function saveKey(): Promise<'saved' | 'cancelled' | 'failed'> {
+  const key = shownKey()
+  if (!key || !settingsWin) return 'failed'
+  const r = await dialog.showSaveDialog(settingsWin, {
+    title: 'Save the recovery key',
+    defaultPath: join(app.getPath('documents'), 'Stray recovery key.txt'),
+    filters: [{ name: 'Text', extensions: ['txt'] }]
+  })
+  if (r.canceled || !r.filePath) return 'cancelled'
+  try {
+    writeFileSync(
+      r.filePath,
+      [
+        `Recovery key for your Stray cat (${myCode() ?? settings().catName})`,
+        '',
+        key,
+        '',
+        'It brings your cat and your friends list back after a reinstall or on another computer:',
+        'Settings, Friends, "I have a key".',
+        'Whoever has this key can take your cat. Do not send it to anyone.',
+        ''
+      ].join('\r\n')
+    )
+  } catch (e) {
+    log.log(`recovery key: not saved (${(e as NodeJS.ErrnoException).code ?? 'error'})`)
+    return 'failed'
+  }
+  update({ ...settings(), keySaved: true })
+  return 'saved'
+}
+
+/** The cat lives on another computer now and stays there: this one gets a new cat without friends. */
+function startNewCat(): void {
+  secrets.wipeIdentity()
+  chatLog.clear()
+  store.save({ ...settings(), relayCode: null, keySaved: false })
+  startFriends()
+  pushSettings()
+  pushRelay()
+}
+
+function supabase(): SupabaseTransport {
+  return new SupabaseTransport({
+    url: __STRAY_SUPABASE_URL__,
+    publishableKey: __STRAY_SUPABASE_KEY__,
+    storage: secrets.storage,
+    keys: secrets.keys,
+    onRestored,
+    clock: realClock,
+    rnd: Math.random,
+    log: (t) => log.log(t),
+    onCode: (code) => {
+      if (settings().relayCode !== code) store.save({ ...settings(), relayCode: code })
+    }
+  })
 }
 
 /** (Re)builds the transport and session for the current friends source. */
 function startFriends(): void {
   session?.stop()
   auto?.stop()
+  chat.attach(null)
   if (relay) {
     void relay.disconnect()
     relay = null
@@ -714,25 +966,17 @@ function startFriends(): void {
       rnd: Math.random,
       log: (t) => log.log(t)
     })
-    relay.onStatus(() => pushRelay())
-    relay.onFriends(() => pushRelay())
     transport = relay
   } else if (!CHECK_RUN) {
-    relay = new SupabaseTransport({
-      url: __STRAY_SUPABASE_URL__,
-      publishableKey: __STRAY_SUPABASE_KEY__,
-      storage: sessionStorage(app.getPath('userData')),
-      clock: realClock,
-      rnd: Math.random,
-      log: (t) => log.log(t),
-      onCode: (code) => {
-        if (settings().relayCode !== code) store.save({ ...settings(), relayCode: code })
-      }
-    })
-    relay.onStatus(() => pushRelay())
-    relay.onFriends(() => pushRelay())
+    relay = supabase()
     transport = relay
   } else transport = sim
+  relay?.onStatus((st) => {
+    if (st.state === 'connected') chat.tellServer()
+    pushRelay()
+  })
+  relay?.onFriends(() => pushRelay())
+  chat.attach(relay ?? sim)
   log.log(`friends source: ${transport.kind}`)
   session = new FriendsSession({
     transport,
@@ -744,7 +988,11 @@ function startFriends(): void {
     consent,
     flags: () => ({ paused, hidden: hiddenNow() }),
     world: toWorld,
-    // what the friends layer has to say (came home, no answer) is visible on screen already
+    // the cat coming home is visible on screen already; a trip that did not happen is not
+    tell: notify,
+    nameOf,
+    canWrite: () => settings().chat && chat.ready,
+    onWrite: (code, about) => openChat(code, about),
     notify: (t) => log.log(`friends: ${t}`),
     log: (t) => log.log(`friends: ${t}`),
     onLoot: (item, from) => update(addLoot(settings(), item, from, Date.now())),
@@ -765,7 +1013,7 @@ function startFriends(): void {
     trip: () => {
       const codes = onlineCodes()
       const c = codes[Math.floor(Math.random() * codes.length)]
-      return c !== undefined && session.visitFriend(c) === 'sent'
+      return c !== undefined && session.visitFriend(c, 'auto') === 'sent'
     },
     log: (t) => log.log(t)
   })
@@ -790,7 +1038,7 @@ function consent(): Consent {
 
 /** Item 17 of the checklist: a handler runs only for a message from the main frame of its own page. */
 function contentsOf(page: Page): Electron.WebContents | undefined {
-  const win = { overlay, settings: settingsWin, intro: introWin, invite: inviteWin }[page]
+  const win = { overlay, settings: settingsWin, intro: introWin, invite: inviteWin, chat: chatWin }[page]
   return win && !win.isDestroyed() ? win.webContents : undefined
 }
 function onPage(page: Page, channel: string, fn: (arg: unknown) => void): void {
@@ -853,6 +1101,12 @@ function registerIpc(): void {
       update({ ...settings(), reminders: answerReminder(settings().reminders, we.id, we.action, Date.now()) })
       return
     }
+    if (we.type === 'note') {
+      const code = we.id.replace(/^note:/, '')
+      if (we.action === 'open') openChat(code)
+      else chat.read(code)
+      return
+    }
     log.log(`world: ${JSON.stringify(we)}`)
     session.onWorldEvent(we)
   })
@@ -863,20 +1117,95 @@ function registerIpc(): void {
     }
     showCatMenu()
   })
-  handlePage('settings', CH.settingsGet, () => ({
-    settings: redactSettings(settings()),
-    info: {
-      appName: APP_NAME,
-      version: APP_VERSION,
-      privacyTitle: PRIVACY_TITLE,
-      privacyDetail: PRIVACY_DETAIL,
-      license: LICENSE_LINE,
-      transport: transport.kind,
-      dataDir: app.getPath('userData'),
-      packaged: app.isPackaged
-    },
-    relay: relayView()
-  }))
+  handlePage('settings', CH.settingsGet, () => {
+    lastSent.relay = ''
+    return {
+      settings: redactSettings(settings()),
+      info: {
+        appName: APP_NAME,
+        version: APP_VERSION,
+        privacyTitle: PRIVACY_TITLE,
+        privacyDetail: PRIVACY_DETAIL,
+        license: LICENSE_LINE,
+        transport: transport.kind,
+        dataDir: app.getPath('userData'),
+        packaged: app.isPackaged
+      },
+      relay: relayView()
+    }
+  })
+  handlePage('settings', CH.settingsMessage, (arg) => {
+    openChat(parseCodeArg(arg) ?? bad(CH.settingsMessage))
+    return 'ok'
+  })
+  handlePage('settings', CH.keyGet, (arg) => {
+    noPayload(arg, CH.keyGet)
+    return shownKey()
+  })
+  handlePage('settings', CH.keySave, (arg) => {
+    noPayload(arg, CH.keySave)
+    return saveKey()
+  })
+  handlePage('settings', CH.keyNew, async (arg) => {
+    noPayload(arg, CH.keyNew)
+    const key = relay?.kind === 'supabase' ? await relay.newKey() : null
+    if (!key) return null
+    update({ ...settings(), keySaved: false })
+    return formatRecoveryKey(key)
+  })
+  handlePage('settings', CH.keyRestore, (arg) => restoreCat(parseKeyArg(arg) ?? bad(CH.keyRestore)))
+  handlePage('settings', CH.catBringBack, (arg) => {
+    noPayload(arg, CH.catBringBack)
+    return restoreCat()
+  })
+  handlePage('settings', CH.catStartNew, (arg) => {
+    noPayload(arg, CH.catStartNew)
+    // only for a cat that is on another computer: this must not be a way to lose one
+    if (relay?.status.state === 'failed' && relay.status.reason === MOVED) startNewCat()
+    return 'ok'
+  })
+  handlePage('chat', CH.chatGet, (arg) => {
+    noPayload(arg, CH.chatGet)
+    lastSent.chat = ''
+    return chatView()
+  })
+  handlePage('chat', CH.chatOpen, (arg) => {
+    chatOpen = parseCodeArg(arg) ?? bad(CH.chatOpen)
+    chatAbout = null
+    pushChat()
+    chat.read(chatOpen)
+    return 'ok'
+  })
+  handlePage('chat', CH.chatSend, (arg) => {
+    const a = parseChatSend(arg) ?? bad(CH.chatSend)
+    const ok = chat.send(a.code, a.text, a.about)
+    if (ok) chatAbout = null
+    pushChat()
+    return ok
+  })
+  handlePage('chat', CH.chatRetry, (arg) => {
+    const a = parseChatRetry(arg) ?? bad(CH.chatRetry)
+    chat.retry(a.code, a.key)
+    return 'ok'
+  })
+  handlePage('chat', CH.chatClear, (arg) => {
+    chat.forget(parseCodeArg(arg) ?? bad(CH.chatClear))
+    return 'ok'
+  })
+  handlePage('chat', CH.chatBlock, async (arg) => {
+    await blockFriend(parseCodeArg(arg) ?? bad(CH.chatBlock))
+    return 'ok'
+  })
+  handlePage('chat', CH.chatReport, async (arg) => {
+    const r = parseReport(arg) ?? bad(CH.chatReport)
+    await reportFriend(r.code, r.reason)
+    return 'ok'
+  })
+  handlePage('chat', CH.chatTurnOn, (arg) => {
+    noPayload(arg, CH.chatTurnOn)
+    update({ ...settings(), chat: true })
+    return 'ok'
+  })
   handlePage('settings', CH.settingsReplayIntro, (arg) => {
     noPayload(arg, CH.settingsReplayIntro)
     openIntro()
@@ -890,8 +1219,8 @@ function registerIpc(): void {
     noPayload(arg, CH.settingsOpenLog)
     return (await shell.openPath(log.file)) || 'ok'
   })
-  handlePage('settings', CH.settingsReset, (arg) => {
-    resetData((parseReset(arg) ?? bad(CH.settingsReset)).what)
+  handlePage('settings', CH.settingsReset, async (arg) => {
+    await resetData((parseReset(arg) ?? bad(CH.settingsReset)).what)
     return 'ok'
   })
   handlePage('intro', CH.introGet, (arg): IntroState => {
@@ -910,6 +1239,7 @@ function registerIpc(): void {
     return redactSettings(settings())
   })
   handlePage('intro', CH.introAddFriend, (arg) => addFriendCode(arg, CH.introAddFriend))
+  handlePage('intro', CH.introRestore, (arg) => restoreCat(parseKeyArg(arg) ?? bad(CH.introRestore)))
   handlePage('intro', CH.introDone, (arg) => {
     noPayload(arg, CH.introDone)
     if (!settings().introDone) update({ ...settings(), introDone: true })
@@ -946,12 +1276,19 @@ function registerIpc(): void {
   })
   handlePage('settings', CH.friendsAdd, (arg) => addFriendCode(arg, CH.friendsAdd))
   handlePage('settings', CH.friendsRemove, (arg) => {
-    update(removeFriend(settings(), parseCodeArg(arg) ?? bad(CH.friendsRemove)))
+    const code = parseCodeArg(arg) ?? bad(CH.friendsRemove)
+    update(removeFriend(settings(), code))
+    chat.forget(code)
     return redactSettings(settings())
   })
   handlePage('settings', CH.relayRespond, async (arg) => {
     const a = parseRespond(arg) ?? bad(CH.relayRespond)
-    return relay ? relay.respond(a.id, a.action) : 'bad_args'
+    if (!relay) return 'bad_args'
+    const code = relay.friends.find((f) => f.id === a.id)?.code
+    const r = await relay.respond(a.id, a.action)
+    // no longer friends: the messages go as well
+    if (r === 'ok' && code && (a.action === 'remove' || a.action === 'block')) chat.forget(code)
+    return r
   })
   handlePage('settings', CH.relayRetry, () => {
     if (relay) {
@@ -984,11 +1321,7 @@ function registerIpc(): void {
   })
   handlePage('settings', CH.friendsReport, async (arg) => {
     const r = parseReport(arg) ?? bad(CH.friendsReport)
-    // a report is a local note plus a block. The relay learns only the block; no text goes anywhere.
-    update(reportCode(settings(), r.code, r.reason, Date.now()))
-    await relayBlock(r.code)
-    session.endVisitsWith(r.code)
-    log.log(`reported ${r.code}: ${r.reason}`)
+    await reportFriend(r.code, r.reason)
     return redactSettings(settings())
   })
 }
@@ -1023,16 +1356,34 @@ function showCatMenu(): void {
 }
 
 /** Reset my cat / Delete all my data, after the in-window confirmation. */
-function resetData(what: 'cat' | 'all'): void {
+async function resetData(what: 'cat' | 'all'): Promise<void> {
   if (what === 'cat') {
     update(resetCat(settings()))
     log.log('cat reset')
     return
   }
+  // the server first: once the sign-in is gone here, nobody can ask for it any more
+  // (also after a switch to a relay: the cat made on the first start is still on our server)
+  const online = relay?.kind === 'supabase' ? relay : !CHECK_RUN && secrets.signedIn ? supabase() : null
+  const gone = online ? await Promise.race([online.forget(), sleep(8000).then(() => false)]) : true
+  await online?.disconnect()
+  await relay?.disconnect()
+  secrets.wipeAll()
+  chatLog.clear()
   const prev = settings()
+  log.clear()
   store.reset()
+  const s = settings()
+  // applyChanges starts friends itself when the server changes; twice would be two cats
+  if (prev.friendsSource === s.friendsSource && prev.relayAddress === s.relayAddress) startFriends()
   applyChanges(prev)
-  log.log('all local data deleted')
+  log.log(
+    `all data deleted here${online ? (gone ? ' and on the friends server' : ', the friends server did not answer') : ''}`
+  )
+  if (!gone)
+    notify(
+      'Deleted on this computer. The friends server did not answer, so your cat may still be in your friends lists.'
+    )
   if (settingsWin && !settingsWin.isDestroyed()) settingsWin.close()
   openIntro()
 }
@@ -1042,6 +1393,16 @@ async function blockFriend(code: string): Promise<void> {
   update(blockCode(settings(), code))
   await relayBlock(code)
   session.endVisitsWith(code)
+  chat.forget(code)
+}
+
+/** A report is a local note plus a block. The server learns only the block; no text goes anywhere. */
+async function reportFriend(code: string, reason: ReportReason): Promise<void> {
+  update(reportCode(settings(), code, reason, Date.now()))
+  await relayBlock(code)
+  session.endVisitsWith(code)
+  chat.forget(code)
+  log.log(`reported ${code}: ${reason}`)
 }
 
 async function relayBlock(code: string): Promise<void> {
@@ -1073,6 +1434,23 @@ async function boot(): Promise<void> {
       .join(' ')}`
   )
   store = new SettingsStore(app.getPath('userData'), (t) => log.log(t), safeStorageCodec())
+  secrets = new Secrets(app.getPath('userData'), (t) => {
+    log.log(t)
+    // the key that was saved belongs to a cat this computer can no longer sign in as
+    store.save({ ...settings(), keySaved: false })
+  })
+  // a check run starts with no messages and leaves none
+  chatLog = new ChatLog(CHECK_RUN ? null : secrets.chats.get(), (d) => {
+    if (!CHECK_RUN) secrets.chats.set(d)
+  })
+  chat = new Chat({
+    log: chatLog,
+    now: () => Date.now(),
+    on: () => settings().chat,
+    allowed: (code) => !settings().blocked.includes(code),
+    changed: () => pushRelay(),
+    arrived: onChatArrived
+  })
   // check runs use a throwaway profile and open the first-run window only when a capture asks for it
   if (CHECK_RUN && !settings().introDone) store.save({ ...settings(), introDone: true })
   hardenSession(electronSession.defaultSession, app.isPackaged, pathToFileURL(ROOT + sep).toString(), (t) => log.log(t))
@@ -1251,9 +1629,18 @@ async function captureWindows(sfx: string): Promise<void> {
     await sleep(500)
     await shot(settingsWin!, `settings-${tab}${sfx}`, undefined, false)
     if (tab === 'friends') {
-      await settingsWin!.webContents.executeJavaScript("document.querySelector('.send-sign')?.click()")
+      const run = (js: string): Promise<unknown> => settingsWin!.webContents.executeJavaScript(js)
+      for (const what of ['signs', 'more']) {
+        await run(`document.querySelector('#friendList .${what}').click()`)
+        await sleep(300)
+        await shot(settingsWin!, `settings-friends-${what}${sfx}`, undefined, false)
+      }
+      await run("document.getElementById('keyShow').click()")
       await sleep(300)
-      await shot(settingsWin!, `settings-friends-signs${sfx}`, undefined, false)
+      await run("document.getElementById('keep').scrollIntoView({ block: 'end' })")
+      await sleep(300)
+      await shot(settingsWin!, `settings-friends-key${sfx}`, undefined, false)
+      await run("document.getElementById('keyHide').click()")
     }
     if (tab === 'preferences') {
       await settingsWin!.webContents.executeJavaScript(
@@ -1277,6 +1664,7 @@ async function captureWindows(sfx: string): Promise<void> {
   )
   await sleep(300)
   await shot(settingsWin!, `settings-about-danger${sfx}`, undefined, false)
+  await captureChat(sfx)
   // an honest connection state: point at a random port nothing listens on
   const deadPort = 40_000 + Math.floor(Math.random() * 20_000)
   await settingsWin!.webContents.executeJavaScript("document.getElementById('confirmNo').click()")
@@ -1289,6 +1677,37 @@ async function captureWindows(sfx: string): Promise<void> {
   update({ ...settings(), friendsSource: 'supabase', relayAddress: '127.0.0.1:8787' })
   settingsWin!.destroy()
   settingsWin = null
+}
+
+/** The messages window with a made-up conversation, then answering a sign, a full box, and switched off. */
+async function captureChat(sfx: string): Promise<void> {
+  chatLog.clear()
+  const other = 'otter-comet-42'
+  sim.startIncomingChat(DEMO_FRIEND, 'your cat stole my mug again')
+  chat.send(DEMO_FRIEND, 'she has taste', null)
+  sim.startIncomingChat(DEMO_FRIEND, 'ok 1pm then? the ramen place, not the other one', [], 'lunch')
+  chat.send(DEMO_FRIEND, 'perfect, I will be 5 min late', null)
+  sim.startIncomingChat(other, 'build is green')
+  openChat(DEMO_FRIEND)
+  await new Promise<void>((r) => chatWin!.webContents.once('did-finish-load', () => r()))
+  const run = (js: string): Promise<unknown> => chatWin!.webContents.executeJavaScript(js)
+  await sleep(1200)
+  await shot(chatWin!, `chat-1-talk${sfx}`, undefined, false)
+  openChat(other, 'break')
+  await run("document.getElementById('more').click()")
+  await run(
+    `(() => { const t = document.getElementById('text'); t.value = ${JSON.stringify('give me ten minutes, this test has been red all morning and I think I finally see why. it was the clock, of course it was the clock, it is always the clock and never the thing you look at')}; t.dispatchEvent(new Event('input')) })()`
+  )
+  await sleep(400)
+  await shot(chatWin!, `chat-2-answer-sign${sfx}`, undefined, false)
+  openChat('mochi-pebble-12')
+  update({ ...settings(), chat: false })
+  await sleep(400)
+  await shot(chatWin!, `chat-3-off${sfx}`, undefined, false)
+  update({ ...settings(), chat: true })
+  chatWin!.destroy()
+  chatWin = null
+  chatOpen = null
 }
 
 async function runCapture(): Promise<void> {
@@ -1310,7 +1729,10 @@ async function runCapture(): Promise<void> {
     app.quit()
     return
   }
-  // a friend's sign, then a reminder your own cat holds
+  // a friend's message, their sign (which takes its place), then a reminder your own cat holds
+  sim.startIncomingChat(DEMO_FRIEND, 'ok 1pm then? the ramen place, not the other one, and bring the charger')
+  await sleep(9000)
+  await shot(overlay!, 'message-from-friend')
   sim.startIncomingSign(DEMO_FRIEND)
   await sleep(9000)
   await shot(overlay!, 'sign-from-friend')

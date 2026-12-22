@@ -78,6 +78,10 @@ function harness(opts: Partial<SimOptions> = {}, flags = { paused: false, hidden
     world: (cmd) => {
       h.world = applyCommand(h.world, cmd, env)
     },
+    tell: (n) => h.notes.push(n),
+    nameOf: (c) => c,
+    canWrite: () => true,
+    onWrite: () => undefined,
     notify: (n) => h.notes.push(n),
     log: (l) => h.logs.push(l),
     onLoot: (i) => h.loot.push(i),
@@ -207,6 +211,7 @@ test('the internet transport without its project settings says so and sends noth
     url: '',
     publishableKey: '',
     storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    keys: { get: () => null, set: () => undefined },
     clock: new FakeClock(),
     rnd: seeded(1),
     log: (l) => logs.push(l)

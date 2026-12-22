@@ -15,8 +15,8 @@ import {
   type WorldState
 } from '../behaviour/world'
 import { visitorAnimT } from '../behaviour/visitor'
-import { REPLY_BUTTONS, SIGN_TEXT } from '../behaviour/notes'
-import { drawBoard, type Board } from './signboard'
+import { SIGN_TEXT } from '../behaviour/notes'
+import { INK, PAPER, PIXEL_FONT, drawBoard, loadPixelFont, type Board } from './signboard'
 import { animTable } from '../core/manifest'
 import type { Settings } from '../settings/schema'
 import type { OverlayInit } from '../shared'
@@ -292,10 +292,11 @@ function draw(): void {
   const m = world.courier
   if (ch && m && m.phase === 'hold')
     show('courier', m.id, ch, {
-      title: SIGN_TEXT[m.sign],
+      title: m.card.title,
       sub: `from ${m.look.name}`,
-      icon: m.sign,
-      buttons: REPLY_BUTTONS
+      icon: m.card.icon,
+      buttons: m.card.buttons,
+      message: m.card.kind === 'note'
     })
   const hh = headOf('home', draws)
   const held = world.homeSign
@@ -334,21 +335,21 @@ function hoverKey(): string | null {
 
 /** The visitor's name above its head, in the same pixel style as the signs. Returns the tag height. */
 function nameTag(text: string, cx: number, bottom: number): number {
-  const fs = Math.max(11, Math.round(init.size / 12))
-  const u = Math.max(2, Math.round(init.size / 48))
-  ctx.font = `700 ${fs}px "Segoe UI", system-ui, sans-serif`
+  const u = Math.max(2, Math.round(init.size / 72))
+  const fs = 10 * u
+  ctx.font = `${fs}px ${PIXEL_FONT}`
   const w = Math.ceil(ctx.measureText(text).width) + 8 * u
-  const h = fs + 4 * u
+  const h = fs + 2 * u
   const x = Math.round(cx - w / 2)
   const y = Math.round(bottom - h)
-  ctx.fillStyle = '#1B1426'
+  ctx.fillStyle = INK
   ctx.fillRect(x, y - u, w, h + 2 * u)
   ctx.fillRect(x - u, y, w + 2 * u, h)
-  ctx.fillStyle = '#FFF4DC'
+  ctx.fillStyle = PAPER
   ctx.fillRect(x, y, w, h)
-  ctx.fillStyle = '#1B1426'
+  ctx.fillStyle = INK
   ctx.textBaseline = 'middle'
-  ctx.fillText(text, x + 4 * u, y + h / 2 + 1)
+  ctx.fillText(text, x + 4 * u, y + h / 2)
   return h + 2 * u
 }
 
@@ -372,7 +373,13 @@ function signature(): string {
     } else parts.push(e.id, effectFrame(e, 4), Math.round(effectRise(e)))
   }
   parts.push(world.cat.carrying ?? '', world.visitor?.carrying?.item ?? '')
-  parts.push(world.courier?.id ?? '', world.courier?.phase ?? '', world.homeSign?.id ?? '', world.homeSign?.title ?? '')
+  parts.push(
+    world.courier?.id ?? '',
+    world.courier?.phase ?? '',
+    world.courier?.card.title ?? '',
+    world.homeSign?.id ?? '',
+    world.homeSign?.title ?? ''
+  )
   parts.push(hoverKey() ?? '')
   for (const key of popped.keys()) parts.push(Math.round(popOf(key) * 10))
   return parts.join(',')
@@ -660,7 +667,7 @@ api.onInit((d) => {
       }
 
 async function start(): Promise<void> {
-  const m = await loadManifests()
+  const [m] = await Promise.all([loadManifests(), loadPixelFont()])
   art = new Art(m.cat, m.fx)
   anims = animTable(m.cat)
   art.onLoad = () => {

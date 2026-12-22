@@ -2,26 +2,51 @@
 
 Stray is a desktop pet. It does not look at what you do on your computer, and it has no analytics, no crash reporting, no advertising and no accounts. This page lists what the app stores, what it can send, to whom, and how to delete it. It describes the code in this repository; if the two disagree, the code wins and the page is a bug.
 
+**In 0.2.0, on the hosted friends service:** messages, recovery keys and deleting your data from the server need a server update that is not live yet. Until it is, the app sends no messages and no recovery key, the server stores nothing for them, and "Delete all my data" clears this computer and tells you the server copy is still there. What this page says about those three applies once the update is live.
+
 ## What the app never does
 
 - It takes no screenshots and reads no window titles, files, clipboard or keystrokes. The cat reacts to the pointer position only.
 - It sends no telemetry, usage statistics or crash reports. There is no update check and no other background network call.
-- It connects to one friends service (below), for your friend code and your friends’ visits. It writes your code or invite link to the clipboard when you click Copy, and never reads it.
+- It connects to one friends service (below), for your friend code, your friends' visits and your messages to them. It writes your code, invite link or recovery key to the clipboard when you click Copy, and never reads the clipboard.
 
 ## What is stored on your computer
 
 All files are in `%APPDATA%\Stray` (open it from Settings, About).
 
-| File            | Contents                                                                                                                                                                                                                                                                                                              |
-| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `settings.json` | Your cat's name and look, preferences, your friend code, a random install id, your friends' codes, items your cat brought home, blocked codes, local report notes, and, if you use a relay, the relay address, your relay user id and your relay token (encrypted with Windows DPAPI through Electron `safeStorage`). |
-| `log.txt`       | Events of the app (start, connection state, refused messages) with friend codes and short ids; never the relay token. Rotated at 1 MB to `log.1.txt`.                                                                                                                                                                 |
+| File                 | Contents                                                                                                                                                                                                                                                                                                              |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `settings.json`      | Your cat's name and look, preferences, your friend code, a random install id, your friends' codes, items your cat brought home, blocked codes, local report notes, and, if you use a relay, the relay address, your relay user id and your relay token (encrypted with Windows DPAPI through Electron `safeStorage`). |
+| `online-session.bin` | Your anonymous sign-in to the friends service. Encrypted the same way.                                                                                                                                                                                                                                                |
+| `recovery.bin`       | Your recovery key. Encrypted the same way. On the rare computer where Windows cannot encrypt, this file and the sign-in are stored as plain text.                                                                                                                                                                     |
+| `chats.bin`          | The last 100 messages with each friend, both directions. Encrypted the same way; if Windows cannot encrypt, messages are kept in memory only and are gone when you quit.                                                                                                                                              |
+| `*.unreadable`       | A copy of one of the files above that Windows could not decrypt, kept so that nothing is lost by accident.                                                                                                                                                                                                            |
+| `log.txt`            | Events of the app (start, connection state, refused messages, how many messages arrived) with friend codes and short ids; never a token, a recovery key or the text of a message. Rotated at 1 MB to `log.1.txt`.                                                                                                     |
 
 If "Start with Windows" is on, Windows keeps a login item for Stray. If you installed with the installer, Windows also stores the uninstall entry and the registration of the `stray://` link scheme.
 
 ## What can leave your computer
 
-Stray connects on first launch, so you have a friend code straight away. The app signs in to a Supabase project anonymously (no email, no password, no name of yours) and keeps that sign-in in an encrypted file in its data folder. The project stores your cat's name, look, level and friend code, your friendships and blocks, and the times of friend requests for two days. Signs and visits pass through private channels that only you and that friend can use, and are not stored by the app. Supabase, as the host, can see your IP address and the time of connections.
+Stray connects on first launch, so you have a friend code straight away. The app signs in to a Supabase project anonymously (no email, no password, no name of yours) and keeps that sign-in in an encrypted file in its data folder. The project stores:
+
+- your cat's name, look, level and friend code, your friendships and blocks, and the times of friend requests for two days;
+- a SHA-256 hash of your recovery key, not the key. When you use a key, the key itself is sent once over TLS, checked and not stored;
+- messages you send, until your friend's app has picked them up (next section);
+- if you used a recovery key: that your cat moved away from the old sign-in, and when;
+- whether you switched messages off, the times you sent messages and the times you tried a recovery key (for one day, to enforce limits).
+
+Signs and visits pass through private channels that only you and that friend can use, and are not stored by the app. Supabase, as the host, can see your IP address and the time of connections.
+
+### Messages
+
+Messages are the only text you type that leaves your computer. You can switch them off in Settings, Preferences.
+
+- Only accepted friends can write to you, up to 200 characters a message.
+- A message is stored on the server until your friend's app picks it up, then deleted there. If nobody picks it up it is deleted after 7 days. That clean-up runs when someone uses messages, not on a timer, so on a quiet day it can be late.
+- **They are not end-to-end encrypted.** Traffic is encrypted on the way (TLS), but whoever runs the project can read a message while it waits. Do not send passwords.
+- After pick-up the text exists only on the two computers, in `chats.bin`. "Clear messages" deletes your copy, not your friend's.
+- Unfriending, blocking or switching messages off deletes what was still waiting.
+- Links are shown as plain text and cannot be clicked.
 
 If instead you choose your own friends server (Settings, Friends, Advanced), the app opens a WebSocket to the address you entered (default `127.0.0.1:8787`, which is your own machine) and sends:
 
@@ -29,7 +54,8 @@ If instead you choose your own friends server (Settings, Friends, Advanced), the
 - your cat's name (up to 24 characters), its look (coat, pattern, eyes, accessory, as fixed ids), and a level number;
 - friend requests, accepts, declines, removals and blocks, each naming a friend code or relay user id;
 - while visiting or being visited: visit messages made of fixed ids and numbers (visit id, item id, print kind, positions as percentages of the screen) and your cat's name.
-- when you send a sign or answer one: the sign or answer as a fixed id, and, with a sign, your cat's name and look.
+- when you send a sign or answer one: the sign or answer as a fixed id, and, with a sign, your cat's name and look;
+- when you write to a friend: the text of the message and, if it answers a sign, which one. A relay speaks plain `ws://`, so without a tunnel the text is readable on the way.
 
 Reminders, including the words you type for them, stay in the settings file on your computer and are never sent.
 
@@ -39,17 +65,15 @@ Nothing else is sent. In particular, nothing from your screen.
 
 ## What the operator of a relay can see
 
-Whoever runs the relay you point the app at sees what any server sees: your IP address while you are connected, the time of each connection and message, the metadata of the friend graph (who requested, accepted or blocked whom), and the names, looks and visit messages above. The reference relay in this repository stores a hash of your token, your cat's name, look, level and friend code, and the friendships, in one JSON file in its data folder. Its log holds event types, sizes and short id prefixes, and the IP address on three events (a refused connection, an oversized frame, a closed slow reader). Connection counters keyed by IP address live in memory only and are cleared on restart.
+Whoever runs the relay you point the app at sees what any server sees: your IP address while you are connected, the time of each connection and message, the metadata of the friend graph (who requested, accepted or blocked whom), and the names, looks and visit messages above. The reference relay in this repository stores a hash of your token, your cat's name, look, level and friend code, the friendships, and messages until they are picked up (7 days at most), in one JSON file in its data folder. Its log holds event types, sizes and short id prefixes, and the IP address on three events (a refused connection, an oversized frame, a closed slow reader). Connection counters keyed by IP address live in memory only and are cleared on restart.
 
-The relay does not delete anything on its own: identities, pets and friendships stay in its state file until the operator removes them. Because the relay is run by whoever hosts it, ask that person about their own retention. Today nobody hosts a relay for you; you run one yourself or a friend does.
-
-The Supabase schema in `packages/protocol` is a design that has not been applied to any database, and the app does not use it.
+Apart from messages, the relay does not delete anything on its own: identities, pets and friendships stay in its state file until the operator removes them. Because the relay is run by whoever hosts it, ask that person about their own retention. Today nobody hosts a relay for you; you run one yourself or a friend does.
 
 ## Delete everything
 
-- In the app: Settings, About, Danger zone, "Delete all my data" (in-window confirmation). It removes your settings, friends, loot and identity from the computer and restarts the first-run window. "Reset my cat" keeps friends and only resets the cat.
-- By hand: quit Stray and delete `%APPDATA%\Stray`. The uninstaller asks whether to remove this folder too.
-- On the relay: your identity, friendships and cat record stay in the relay's state until its operator deletes them. There is no delete request in the protocol today.
+- In the app: Settings, About, "Delete all my data" (asks first). It deletes your cat, friend code, recovery key, friendships and waiting messages from the friends service, then your settings, sign-in, key, messages and log on this computer, and restarts the first-run window. If the service cannot be reached the app says so, and what is on the server stays there. What stays: an empty anonymous user id in the project's sign-in table, a block someone else put on you, and the times behind the daily limits until they are cleared. "Reset my cat" keeps friends and only resets the cat.
+- By hand: quit Stray and delete `%APPDATA%\Stray`. The uninstaller asks whether to remove this folder too, and keeps it unless you say yes. This does not delete anything from the server.
+- On a relay: your identity, friendships and cat record stay in the relay's state until its operator deletes them. There is no delete request in the relay protocol today.
 
 ## Changes
 

@@ -74,7 +74,7 @@ Every sprite also has an `@3x` file, a nearest-neighbour copy of the 1x file.
 
 ## Adding a coat, an accessory or an item
 
-After the art change, update the roster in the first test (and the item list in the sprite test for an item). Add the id to `packages/protocol/src/whitelists.ts` and to the matching list in `packages/protocol/supabase/migrations/001_friends.sql` so the app and the relay accept it. For a coat or an accessory also add a label in `COAT_NAMES` or `ACC_NAMES` in `packages/app/src/renderer/customise.ts`. `npm test` at the repository root fails if the lists and the drawn sprites disagree.
+After the art change, update the roster in the first test (and the item list in the sprite test for an item). Add the id to `packages/protocol/src/whitelists.ts` and to the matching list in `packages/protocol/supabase/migrations/001_friends.sql` so the app and the relay accept it. For a coat or an accessory also add a label in `COAT_NAMES` or `ACC_NAMES` in `packages/app/src/renderer/customise.ts`. A coat also needs its tones in `COAT_TONES` in `packages/app/src/renderer/head.ts`, for the switches. `npm test` at the repository root fails if the lists and the drawn sprites disagree.
 
 **Add a coat.** Append to `COATS` in `src/cat/palette.mjs`:
 

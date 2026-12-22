@@ -239,7 +239,6 @@ test('in-visit messages', () => {
 
 test('SQL whitelists match TypeScript', () => {
   const sql = readSql()
-  assert.ok(sql.startsWith('-- DRAFT, NOT APPLIED'))
   const ids = (key: string): string[] => {
     const m = new RegExp(`a->>'${key}'\\)\\s*=\\s*any \\(array\\[([^\\]]*)\\]`).exec(sql)
     assert.ok(m, key)

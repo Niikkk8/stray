@@ -25,6 +25,13 @@ export const REPLY_BUTTONS: SignButton[] = (['five', 'yes', 'later'] as const).m
   key,
   label: REPLY_TEXT[key]
 }))
+/** Under a friend's sign when chat works: answer in your own words. */
+export const WRITE_BUTTON: SignButton = { key: 'write', label: 'write...' }
+/** Under a message a friend's cat brings. */
+export const NOTE_BUTTONS: SignButton[] = [
+  { key: 'open', label: 'reply' },
+  { key: 'seen', label: 'ok' }
+]
 export const REMINDER_BUTTONS: SignButton[] = [
   { key: 'done', label: 'done' },
   { key: 'snooze', label: 'in 10 min' }
@@ -35,9 +42,27 @@ export interface CourierLook {
   coat: CoatId
   accessory: AccessoryId
 }
+/** What the friend's cat holds up: one of the signs, or a message in the friend's own words. */
+export interface Card {
+  kind: 'sign' | 'note'
+  title: string
+  icon: string
+  buttons: SignButton[]
+}
+export function signCard(sign: SignId, write: boolean): Card {
+  return {
+    kind: 'sign',
+    title: SIGN_TEXT[sign],
+    icon: sign,
+    buttons: write ? [...REPLY_BUTTONS, WRITE_BUTTON] : REPLY_BUTTONS
+  }
+}
+export function noteCard(text: string): Card {
+  return { kind: 'note', title: text, icon: 'note', buttons: NOTE_BUTTONS }
+}
 export interface Courier {
   id: string
-  sign: SignId
+  card: Card
   look: CourierLook
   phase: 'in' | 'hold' | 'out'
   x: number
@@ -61,7 +86,7 @@ const COURIER_SPEED = 0.9 // cat sizes per second
 
 export function newCourier(
   id: string,
-  sign: SignId,
+  card: Card,
   look: CourierLook,
   width: number,
   size: number,
@@ -73,7 +98,7 @@ export function newCourier(
   const targetX = fromLeft
     ? Math.max(0, Math.min(width * 0.25, homeCentre - size * 3))
     : Math.min(width - size, Math.max(width * 0.7, homeCentre + size * 2))
-  return { id, sign, look, phase: 'in', x, targetX: Math.round(targetX), dir: fromLeft ? 'right' : 'left', t: 0 }
+  return { id, card, look, phase: 'in', x, targetX: Math.round(targetX), dir: fromLeft ? 'right' : 'left', t: 0 }
 }
 
 /** The courier turns round and walks off the side it came from. */
