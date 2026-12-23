@@ -7,7 +7,10 @@ export interface Me {
   /** stable random id for this install (the real transport uses the Supabase user id) */
   userId: string
   code: string
+  /** the cat's name */
   name: string
+  /** the person's own name; empty = they did not say */
+  person: string
   appearance: Appearance
 }
 

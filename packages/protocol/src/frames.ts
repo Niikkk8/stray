@@ -11,6 +11,8 @@ export interface FriendRow {
   kind: FriendKind
   uid: string
   name: string
+  /** the person's name, if they set one and it is for you (friends, and whoever asks you) */
+  person?: string
   appearance: Appearance
   level: number
   code: string

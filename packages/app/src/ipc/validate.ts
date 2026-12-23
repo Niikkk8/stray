@@ -98,6 +98,7 @@ export function parseSettingsPatch(v: unknown): Partial<Settings> | null {
     const x = v[k]
     switch (k) {
       case 'catName':
+      case 'personName':
         // the validator trims and strips control characters; here only the bound
         if (typeof x !== 'string' || x.length > NAME_MAX * 4) return null
         break
@@ -182,6 +183,13 @@ export function parsePrefs(v: unknown): PrefsArg | null {
   if (!isObj(v) || !onlyKeys(v, ['code', 'allowVisits'])) return null
   const code = parseCodeArg(v.code)
   return code && typeof v.allowVisits === 'boolean' ? { code, allowVisits: v.allowVisits } : null
+}
+
+/** Your own name for a friend. Empty takes it away. */
+export function parseNickname(v: unknown): { code: string; name: string } | null {
+  if (!isObj(v) || !onlyKeys(v, ['code', 'name'])) return null
+  const code = parseCodeArg(v.code)
+  return code && typeof v.name === 'string' && v.name.length <= NAME_MAX * 4 ? { code, name: v.name } : null
 }
 
 interface ReportArg {

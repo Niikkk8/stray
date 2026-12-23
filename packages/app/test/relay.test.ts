@@ -75,6 +75,7 @@ const me: Me = {
   userId: '00000000-0000-4000-8000-000000000000',
   code: 'biscuit-comet-23',
   name: 'Biscuit',
+  person: '',
   appearance: { coat: 'lilac', pattern: 'tabby', eyes: 'green', accessory: 'scarf' }
 }
 
@@ -147,6 +148,7 @@ test(
       world: (c) => world.push(c),
       tell: () => undefined,
       nameOf: (c) => c,
+      tagOf: (_, cat) => cat,
       canWrite: () => true,
       onWrite: () => undefined,
       notify: () => undefined,

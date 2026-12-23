@@ -1,5 +1,5 @@
 import { randomInt } from 'node:crypto'
-import { ANSWER_MS, VISIT_MS } from '@stray/protocol'
+import { ANSWER_MS, CODE_CHANGES_PER_DAY, VISIT_MS } from '@stray/protocol'
 import type { Clock } from './limits.js'
 
 export interface RelayConfig {
@@ -13,6 +13,7 @@ export interface RelayConfig {
   lookupsPerMin: number
   lookupLockMs: number
   friendRequestsPerDay: number
+  codeChangesPerDay: number
   newIdentitiesPerHour: number
   authFailsPerMin: number
   authLockMs: number
@@ -51,6 +52,7 @@ export function defaultConfig(over: Partial<RelayConfig> = {}): RelayConfig {
     lookupsPerMin: 10,
     lookupLockMs: 5 * 60_000,
     friendRequestsPerDay: 20,
+    codeChangesPerDay: CODE_CHANGES_PER_DAY,
     newIdentitiesPerHour: 30,
     authFailsPerMin: 10,
     authLockMs: 60_000,

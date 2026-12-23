@@ -84,4 +84,10 @@ By taking part you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Releasing
 
-A release is a tag. Bump the version in every `package.json` and in `APP_VERSION` (`packages/app/src/brand.ts`), move the "Unreleased" notes in [CHANGELOG.md](CHANGELOG.md) under the new version, run `npm run release:check`, merge, then push the tag `vX.Y.Z`. The Release workflow builds on Windows, runs the tests, and creates a **draft** GitHub release with the installer, the portable zip and `SHA256SUMS.txt`. Install the draft on a clean Windows machine, then publish it by hand. The installer is not code-signed, so Windows will show a SmartScreen warning on the first run.
+A release is a tag. Bump the version in every `package.json` and in `APP_VERSION` (`packages/app/src/brand.ts`), move the "Unreleased" notes in [CHANGELOG.md](CHANGELOG.md) under the new version, run `npm run release:check`, merge, then push the tag `vX.Y.Z`. The Release workflow builds on Windows, runs the tests, and creates a **draft** GitHub release with the installer, the portable zip, `SHA256SUMS.txt`, and `latest.yml` and the `.blockmap` for the updater. Install the draft on a clean Windows machine, then publish it by hand. The installer is not code-signed, so Windows will show a SmartScreen warning on the first run.
+
+Publishing the draft is the moment every installed copy updates itself, within about a day, so:
+
+- Publish it as the latest release, not as a pre-release. The updater sees neither drafts nor pre-releases.
+- Keep all the files on it, and do not replace one: `latest.yml` holds the installer's checksum. Leave older releases up; an update is compared with the `.blockmap` of the version it starts from.
+- A bad release cannot be taken back from computers that have it. Publish a higher version with the fix.

@@ -9,6 +9,7 @@
     <meta name="color-scheme" content="light dark" />
     <title>Settings</title>
     <link rel="stylesheet" href="settings.css" />
+    <link rel="stylesheet" href="house.css" />
   </head>
   <body class="settings" data-tab="cat">
     <header class="wall">
@@ -24,101 +25,61 @@
     <main>
       <section id="cat" class="tab" role="tabpanel" aria-labelledby="tab-cat">
         <div id="customiseRoot"></div>
+        <h2>Brought home</h2>
+        <div id="loot" class="loot"></div>
       </section>
 
       <section id="friends" class="tab" role="tabpanel" aria-labelledby="tab-friends" hidden>
-        <div class="connection" id="connection" data-kind="local">
-          <div>
-            <b id="connTitle"></b>
-            <p id="connDetail"></p>
-          </div>
-          <button type="button" id="retry" hidden>Try again</button>
-        </div>
-        <div class="row" id="moved" hidden>
-          <button type="button" id="bringBack" class="primary">Bring it back here</button>
-          <button type="button" id="startNew">Start a new cat here</button>
-        </div>
-        <p class="note" id="signInLost" hidden>
-          Windows could not open your saved sign-in, so this is a new cat. If you kept a recovery key, use it below and
-          your friends come back.
-        </p>
-        <div class="invite-row">
-          <div>
-            <h2>Your friend code</h2>
-            <output id="myCode" class="collar" aria-label="Your friend code"></output>
-            <div class="row">
-              <button type="button" id="copyLink" class="primary">Copy invite link</button>
-              <button type="button" id="copy">Copy code</button>
+        <div id="notices">
+          <div class="connection" id="connection" data-kind="local">
+            <div>
+              <b id="connTitle"></b>
+              <p id="connDetail"></p>
             </div>
+            <button type="button" id="retry" hidden>Try again</button>
           </div>
-          <div>
-            <h2><label for="addCode">Add a friend</label></h2>
-            <form class="row" id="addForm">
-              <input
-                id="addCode"
-                class="pix"
-                placeholder="otter-comet-42"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label="Friend code to add"
-              />
-              <button type="submit">Add</button>
-            </form>
-            <p class="msg" id="addMsg" role="status">
-              Once they accept, your cats can visit, and you both see who is online.
-            </p>
+          <div class="row" id="moved" hidden>
+            <button type="button" id="bringBack" class="primary">Bring it back here</button>
+            <button type="button" id="startNew">Start a new cat here</button>
           </div>
+          <p id="signInLost" hidden>
+            Windows could not open your saved sign-in, so this is a new cat. If you kept a recovery key, use it in
+            Preferences and your friends come back.
+          </p>
         </div>
         <h2 class="sr-only">Your friends</h2>
-        <ul id="friendList"></ul>
-        <p class="msg" id="friendMsg" role="status"></p>
-        <h2>Brought home</h2>
-        <div id="loot" class="loot"></div>
-        <div id="keep">
-          <h2>Recovery key</h2>
-          <p class="hint" id="keyHint"></p>
-          <button type="button" id="keyShow">Show key</button>
-          <div id="keyBox" hidden>
-            <output id="keyText" class="pix" aria-label="Recovery key"></output>
-            <p>Whoever has it can take your cat, so do not send it to anyone.</p>
-            <div class="row">
-              <button type="button" id="keySave" class="primary">Save as a file</button>
-              <button type="button" id="keyCopy">Copy</button>
-              <button type="button" id="keyNew">Make a new key</button>
-              <button type="button" id="keyHide" class="plain">Hide</button>
-            </div>
-          </div>
-          <p class="msg" id="keyMsg" role="status"></p>
-          <h3><label for="keyInput">I have a key</label></h3>
-          <p class="hint">Your old cat, its code and its friends move to this computer. Friends you added here stay.</p>
-          <form class="row" id="keyForm">
-            <input id="keyInput" class="pix" spellcheck="false" autocomplete="off" placeholder="0a1b-2c3d-..." />
-            <button type="submit">Bring back</button>
-          </form>
-          <p class="msg" id="keyFormMsg" role="status"></p>
+        <div id="house">
+          <div id="floors" role="group" aria-label="Your friends"></div>
+          <p id="nobodyHome" hidden></p>
         </div>
-        <details>
-          <summary>Use your own friends server</summary>
-          <p class="hint" id="netNote"></p>
-          <div class="keys" id="sources" role="group" aria-label="Friends server">
-            <button type="button" data-src="supabase">Stray</button
-            ><button type="button" data-src="relay">Your own server</button>
+        <div id="street">
+          <p id="friendMsg" class="msg" role="status"></p>
+          <div id="pavement">
+            <button type="button" id="door" disabled aria-label="Front door"></button>
+            <div id="step"></div>
+            <div id="ask" role="group" aria-label="Friend request" hidden></div>
+            <div id="friendHint">
+              <span id="hintText"></span>
+              <button type="button" id="nameMe" hidden>Add your name</button>
+            </div>
+            <button type="button" id="me"></button>
           </div>
-          <div id="relayBox" hidden>
-            <form class="row" id="relayForm">
-              <input
-                id="relayAddr"
-                class="pix"
-                spellcheck="false"
-                autocomplete="off"
-                aria-label="Friends server address (host:port)"
-                placeholder="127.0.0.1:8787"
-              />
-              <button type="submit">Connect</button>
+          <div id="codes">
+            <div class="row">
+              <output id="myCode" class="collar" aria-label="Your friend code"></output>
+              <button type="button" id="copyLink">Copy invite link</button>
+              <button type="button" id="copy">Copy code</button>
+              <button type="button" id="newCode" class="plain">Change</button>
+            </div>
+            <p class="msg" id="codeMsg" role="status"></p>
+            <form class="row" id="addForm">
+              <label for="addCode">Ask a friend</label>
+              <input id="addCode" class="pix" placeholder="their code" spellcheck="false" autocomplete="off" />
+              <button type="submit" class="primary">Ask</button>
             </form>
-            <p class="msg" id="relayMsg" role="status"></p>
+            <p class="msg" id="addMsg" role="status"></p>
           </div>
-        </details>
+        </div>
       </section>
 
       <section id="preferences" class="tab" role="tabpanel" aria-labelledby="tab-preferences" hidden>
@@ -198,6 +159,54 @@
           <p id="loginHint">Opens quietly in the tray when you sign in.</p>
           <button type="button" class="toggle" data-key="startWithWindows" aria-labelledby="l-login"></button>
         </div>
+        <div class="opt">
+          <b id="l-update">Keep Stray up to date</b>
+          <p id="updateHint"></p>
+          <button type="button" class="toggle" data-key="autoUpdate" aria-labelledby="l-update"></button>
+        </div>
+        <div id="keep">
+          <h2>Recovery key</h2>
+          <p class="hint" id="keyHint"></p>
+          <button type="button" id="keyShow">Show key</button>
+          <div id="keyBox" hidden>
+            <output id="keyText" class="pix" aria-label="Recovery key"></output>
+            <p>Whoever has it can take your cat, so do not send it to anyone.</p>
+            <div class="row">
+              <button type="button" id="keySave" class="primary">Save as a file</button>
+              <button type="button" id="keyCopy">Copy</button>
+              <button type="button" id="keyNew">Make a new key</button>
+              <button type="button" id="keyHide" class="plain">Hide</button>
+            </div>
+          </div>
+          <p class="msg" id="keyMsg" role="status"></p>
+          <h3><label for="keyInput">I have a key</label></h3>
+          <p class="hint">Your old cat, its code and its friends move to this computer. Friends you added here stay.</p>
+          <form class="row" id="keyForm">
+            <input id="keyInput" class="pix" spellcheck="false" autocomplete="off" placeholder="0a1b-2c3d-..." />
+            <button type="submit">Bring back</button>
+          </form>
+          <p class="msg" id="keyFormMsg" role="status"></p>
+        </div>
+        <h2>Friends server</h2>
+        <p class="hint" id="netNote"></p>
+        <div class="keys" id="sources" role="group" aria-label="Friends server">
+          <button type="button" data-src="supabase">Stray</button
+          ><button type="button" data-src="relay">Your own server</button>
+        </div>
+        <div id="relayBox" hidden>
+          <form class="row" id="relayForm">
+            <input
+              id="relayAddr"
+              class="pix"
+              spellcheck="false"
+              autocomplete="off"
+              aria-label="Friends server address (host:port)"
+              placeholder="127.0.0.1:8787"
+            />
+            <button type="submit">Connect</button>
+          </form>
+          <p class="msg" id="relayMsg" role="status"></p>
+        </div>
       </section>
 
       <section id="about" class="tab" role="tabpanel" aria-labelledby="tab-about" hidden>
@@ -212,6 +221,13 @@
           <dt>Your files</dt>
           <dd id="dataDir"></dd>
         </dl>
+        <div id="update" hidden>
+          <p id="updateText"></p>
+          <div class="row">
+            <button type="button" id="updateNow" class="primary"></button>
+          </div>
+          <p class="msg" id="updateMsg" role="status"></p>
+        </div>
         <div class="row">
           <button type="button" id="openData">Open data folder</button>
           <button type="button" id="openLog">Open log file</button>

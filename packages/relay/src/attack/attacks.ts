@@ -662,6 +662,74 @@ export const ATTACKS: Attack[] = [
     }
   },
   {
+    attack: 'blocked, back with a new account and the old friend code after it was changed',
+    expected: 'not_found, and the new code shows up nowhere',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory'),
+        second = await cat(url, 'Mallory2')
+      await a.c.requestFriend(v.code)
+      const row = (await v.c.listFriends()).find((r) => r.uid === a.uid)!
+      await v.c.respondFriend(row.id, 'block')
+      await second.c.requestFriend(v.code) // an open request, to read the new code from
+      const now = await v.c.changeCode()
+      const third = await cat(url, 'Mallory3')
+      const old = await third.c.requestFriend(v.code)
+      const seen = JSON.stringify([await a.c.listFriends(), await second.c.listFriends()])
+      const known = await a.c.requestFriend(now!)
+      return {
+        actual: `old code ${old}, ${seen === '[[],[]]' ? 'lists empty' : 'LISTED'}, blocked account with the new code ${known}`,
+        pass: old === 'not_found' && seen === '[[],[]]' && known === 'not_found'
+      }
+    }
+  },
+  {
+    attack: 'block somebody to keep seeing their friend code after they change it',
+    expected: 'the list shows the old code',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory')
+      await befriend(a, v)
+      const row = (await a.c.listFriends()).find((r) => r.uid === v.uid)!
+      await a.c.respondFriend(row.id, 'block')
+      const now = await v.c.changeCode()
+      const shown = (await a.c.listFriends())[0]?.code
+      return { actual: shown === v.code ? 'old code' : 'NEW CODE', pass: shown === v.code && now !== v.code }
+    }
+  },
+  {
+    attack: "read a stranger's own name by sending them a request, or store a hostile one",
+    expected: 'no name in the list, bad_name four times',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory')
+      await v.c.setPerson('Real Name')
+      await a.c.requestFriend(v.code)
+      const row = (await a.c.listFriends())[0]!
+      const out: string[] = []
+      for (const name of ['x'.repeat(25), 'a\nb', { toString: 1 }, ' '])
+        out.push(err(await a.c.call('pet.person', { name })))
+      return {
+        actual: `${row.person ?? 'no name'}, ${out.join(' ')}`,
+        pass: !('person' in row) && out.every((x) => x === 'bad_name')
+      }
+    }
+  },
+  {
+    attack: 'change your own code over and over, or try to choose it',
+    expected: 'bad_args, 3 changes, then limit',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory')
+      const chosen = err(await a.c.call('pet.newcode', { code: 'able-able-00' }))
+      const out: string[] = []
+      for (let i = 0; i < 5; i++) out.push(String((await a.c.call('pet.newcode')).status))
+      return {
+        actual: `${chosen}, ${out.join(' ')}`,
+        pass: chosen === 'bad_args' && out.join(' ') === 'ok ok ok limit limit'
+      }
+    }
+  },
+  {
     attack: 'more than 20 friend requests in a day (cap 3 here)',
     expected: 'limit on the 4th',
     server: { friendRequestsPerDay: 3, lookupsPerMin: 1000 },

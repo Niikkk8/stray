@@ -48,6 +48,11 @@
       }
     ],
     "asar": true,
+    "publish": {
+      "provider": "github",
+      "owner": "Niikkk8",
+      "repo": "stray"
+    },
     "afterPack": "scripts/afterPack.cjs",
     "protocols": [
       {
@@ -69,6 +74,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
+      "packElevateHelper": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
@@ -93,6 +99,7 @@
     "@stray/protocol": "0.2.0",
     "@stray/relay": "0.2.0",
     "@supabase/supabase-js": "2.120.1",
+    "electron-updater": "6.8.11",
     "ws": "8.23.4"
   }
 }

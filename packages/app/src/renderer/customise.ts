@@ -3,6 +3,7 @@
 import { frameAt, type AnimName } from '../core/manifest'
 import { ACCESSORIES, COATS } from '@stray/protocol'
 import { NAME_MAX, type Settings, type SizeId } from '../settings/schema'
+import { tagOf } from '../friends/names'
 import { Art, loadManifests } from './art'
 import { INK, PAPER, PIXEL_FONT, loadPixelFont } from './signboard'
 
@@ -72,6 +73,8 @@ interface CustomiseHost {
   settings(): Settings
   /** Save a change. The panel redraws when `render()` is called after it. */
   save(patch: Partial<Settings>): Promise<void>
+  /** false: the friends server cannot pass on the person's own name */
+  canName?(): boolean
 }
 
 export interface Customise {
@@ -108,6 +111,16 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
     spellcheck: false,
     autocomplete: 'off'
   })
+  const person = el('input', {
+    id: 'person',
+    className: 'pix',
+    maxLength: NAME_MAX,
+    spellcheck: false,
+    autocomplete: 'off',
+    placeholder: 'optional'
+  })
+  person.setAttribute('aria-describedby', 'personHint')
+  const personHint = el('span', { className: 'val', id: 'personHint' })
   const sizes = el('div', { className: 'keys' })
   sizes.setAttribute('role', 'group')
   sizes.setAttribute('aria-labelledby', 'sizeLabel')
@@ -146,7 +159,7 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
     el(
       'div',
       { className: 'pick' },
-      el('label', { className: 'lbl', htmlFor: 'name', textContent: 'Name' }),
+      el('label', { className: 'lbl', htmlFor: 'name', textContent: 'Cat' }),
       el(
         'div',
         { className: 'row' },
@@ -154,6 +167,12 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
         el('span', { className: 'lbl', id: 'sizeLabel', textContent: 'Size' }),
         sizes
       )
+    ),
+    el(
+      'div',
+      { className: 'pick' },
+      el('label', { className: 'lbl', htmlFor: 'person', textContent: 'You' }),
+      el('div', { className: 'row' }, person, personHint)
     ),
     el(
       'div',
@@ -170,12 +189,14 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
   )
 
   name.addEventListener('change', () => void host.save({ catName: name.value }).then(render))
-  name.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault()
-      name.blur()
-    }
-  })
+  person.addEventListener('change', () => void host.save({ personName: person.value }).then(render))
+  for (const field of [name, person])
+    field.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault()
+        field.blur()
+      }
+    })
 
   // ---- drawing ----
   const drawThumb = (c: HTMLCanvasElement, coat: string, accessory: string): void => art.face(c, { coat, accessory })
@@ -228,7 +249,7 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
     art.drawCat(ctx, { coat: s.coat, accessory: s.accessory }, beat.anim, beat.dir, frame, left, top, size, dpr)
     nameTag(
       ctx,
-      s.catName,
+      tagOf({ cat: s.catName, person: s.personName, nick: '' }),
       left + f.anchors[beat.dir].head[0] * K,
       top + Math.max(4, f.anchors[beat.dir].head[1] - 13) * K
     )
@@ -241,6 +262,13 @@ export async function mountCustomise(root: HTMLElement, host: CustomiseHost): Pr
   function render(): void {
     const s = host.settings()
     if (document.activeElement !== name) name.value = s.catName
+    if (document.activeElement !== person) person.value = s.personName
+    personHint.textContent =
+      host.canName?.() === false
+        ? 'Friends cannot see it yet: the server is older than this app.'
+        : s.personName
+          ? 'Friends see it next to your cat.'
+          : 'So friends know whose cat this is.'
     for (const b of sizes.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.size === s.size))
     for (const b of coats.querySelectorAll<HTMLButtonElement>('button')) {
       b.setAttribute('aria-pressed', String(b.dataset.coat === s.coat))

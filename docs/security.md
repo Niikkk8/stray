@@ -13,7 +13,7 @@ Report a vulnerability through the process in [SECURITY.md](../SECURITY.md).
 | Messages                                      | On the server until picked up, 7 days at most; then only in `chats.bin` on both PCs, encrypted               | Private text between two people                                                                                      |
 | The friend list and blocks                    | `settings.json` (blocks, per-friend switches, reports) and the server (friendships)                          | Shows who the user talks to                                                                                          |
 | The user's screen and files                   | Never read. The app takes no screenshots, reads no window titles, files or typing                            | The product promise: nothing from the screen leaves the computer                                                     |
-| The cat name and look                         | Sent to friends                                                                                              | The name is free text (1 to 24 characters, no control characters)                                                    |
+| The cat name, the person's own name, the look | Sent to friends                                                                                              | Names are free text (1 to 24 characters, no control characters), so they are cleaned again before they are shown     |
 | Availability of the user's desktop            | The overlay window                                                                                           | A hostile visitor must not be able to flood, freeze or cover the screen                                              |
 
 ## Actors
@@ -46,11 +46,11 @@ Report a vulnerability through the process in [SECURITY.md](../SECURITY.md).
 | Messages: 10 a minute, 200 a day, 50 waiting per friend        | No, the server counts                                               | Yes                                        | Yes, under a lock per sender                                  |
 | Messages: you can read or delete only what is addressed to you | n/a                                                                 | Yes                                        | Yes: the tables have no grants, only the functions touch them |
 | Rate limits on visits and signs                                | Receive side, per sender and in total                               | Yes                                        | **No**: only the platform's own limits                        |
-| Friend requests                                                | n/a                                                                 | 20 a day, lookup limits                    | 20 a day by trigger; no lookup limit per minute               |
+| Friend requests                                                | n/a                                                                 | 20 a day, lookup limits                    | 20 a day by trigger; 10 wrong codes an hour, then a lockout   |
 | Friend list privacy                                            | n/a                                                                 | A blocked row is shown only to the blocker | Yes: RLS on `pets` and `friendships`                          |
 | Recovery key                                                   | Made here, encrypted at rest                                        | Not supported                              | Hash only; 10 tries an hour per sign-in                       |
 
-`packages/protocol/test/sql.test.ts` runs both SQL files on a local Postgres (PGlite) as different users and checks these rules. That is real Postgres but not Supabase itself.
+`packages/protocol/test/sql.test.ts` and `code.test.ts` run the SQL files on a local Postgres (PGlite) as different users and check these rules. That is real Postgres but not Supabase itself.
 
 ## Authentication
 
@@ -72,7 +72,17 @@ Whoever gets the key can take the cat. "Make a new key" makes the old one worthl
 
 **The relay identity on the user's PC** is in `settings.json` under `%APPDATA%\Stray`. The token is stored encrypted with Electron `safeStorage`, which on Windows is DPAPI. It is never logged and never sent to a page: the settings and overlay windows receive settings with `relayIdentity` removed (`redactSettings`, tested). If encryption is unavailable the token is stored as plain text and a warning is logged. If the data cannot be decrypted (another Windows user or machine) the identity is dropped and a new one is made. A relay has no recovery key: lose the file, lose the identity, the friend code and the friends.
 
-**Friend codes are not credentials.** A code is two words from a list of 1024 and two digits (`otter-comet-42`), about 1e8 combinations (1024 x 1024 x 100, 26.7 bits). It only lets someone ask to be your friend. Friendship needs your accept (or your own request to them), and visits need an accepted friendship checked on every send. Guessing is slowed by lookup limits (below); a blocked person gets `not_found`, which looks the same as a code that does not exist. The list is curated (`packages/protocol/src/words.ts`): common words of 3 to 7 letters, no homophones, a tested blocklist. An invite link `stray://add/<code>` is the intended way to share a code; the installer registers the `stray` scheme for the current user.
+**Friend codes are not credentials.** A code is two words from a list of 1024 and two digits (`otter-comet-42`), about 1e8 combinations (1024 x 1024 x 100, 26.7 bits). It only lets someone ask to be your friend. Friendship needs your accept (or your own request to them), and visits need an accepted friendship checked on every send. Guessing is slowed by lookup limits (below); a blocked person gets `not_found`, which looks the same as a code that does not exist and counts as a wrong one. The list is curated (`packages/protocol/src/words.ts`): common words of 3 to 7 letters, no homophones, a tested blocklist. An invite link `stray://add/<code>` is the intended way to share a code; the installer registers the `stray` scheme for the current user.
+
+**Changing a friend code.** A block holds against one anonymous identity, and a new one is free, so whoever knows your code can ask again. `change_friend_code` (3 a day) gives your cat a new code; the old one leads nowhere. Who learns the new one: your friends, and people you have an open request to. Who does not:
+
+- Someone with an open request to you. They would read it in their own list, so the change deletes those requests.
+- Someone who blocked you. Their list keeps the code they knew, or blocking a person would be a way to follow them.
+- Someone you blocked: they see nothing of you, and the block is on the identity, so the new code does not work for them either.
+
+The app files messages, blocks and the per-friend visits switch under a friend's code. It remembers which code belongs to which friendship and moves all of it when the code changes (`src/friends/codes.ts`), so a new code is no way around a switch you set. A relay can be run by anybody, so what it lists is checked and never moves anything of a friend from another server. 0.1.0 does not follow a change: there, a friend who changes their code starts with visits allowed and an empty conversation. The same goes for a change made before a newer version connected for the first time.
+
+Bringing a cat back with its key follows the same rules for the cat that was on that computer before: open requests to it go, and whoever blocked it keeps seeing its old code.
 
 ## Electron hardening
 
@@ -99,7 +109,7 @@ Checked against the official checklist, https://www.electronjs.org/docs/latest/t
 | 19     | Fuses                                        | See below                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | 20     | Do not expose Electron APIs                  | Each page gets one `window.stray` object of named, typed functions (`preloadOverlay.ts`, `preloadSettings.ts`, `preloadIntro.ts`, `preloadInvite.ts`, `preloadChat.ts`). The raw `ipcRenderer` is never exposed. Each function checks its arguments; the main process checks them again                                                                                                                                                                                                                                                         |
 
-The installer and the portable zip are unsigned (see the README), so Windows SmartScreen warns on first run. Each release carries a `SHA256SUMS.txt`.
+The installer and the portable zip are unsigned (see the README), so Windows SmartScreen warns on first run. Each release carries a `SHA256SUMS.txt`. How updates are protected without a signature is under [Updates](#updates).
 
 Beyond the checklist:
 
@@ -109,6 +119,23 @@ Beyond the checklist:
 - **DevTools** are disabled in a packaged build (`devTools: !packaged`, and any that open are closed). The application menu is removed when packaged.
 - **Window options** are one pure function per window type (`overlayWindowOptions`, `settingsWindowOptions` in `policy.ts`), so `test/security.test.ts` asserts every flag and a regression flips a test. The same file scans the source for loosened defaults and unsafe APIs.
 - **Fuses** are flipped by an electron-builder `afterPack` hook (`packages/app/scripts/afterPack.cjs`, configured in `package.json`): `RunAsNode` off, `EnableNodeCliInspectArguments` off, `EnableNodeOptionsEnvironmentVariable` off, `OnlyLoadAppFromAsar` on, `EnableCookieEncryption` on, `GrantFileProtocolExtraPrivileges` off. A test flips them on a copy of the real Electron binary and reads them back. The hook runs inside electron-builder, and the fuses of the built `Stray.exe` were read back and match this list. `EnableEmbeddedAsarIntegrityValidation` is not flipped, because it was not verified with this build.
+
+## Updates
+
+The installed app updates itself with `electron-updater` 6.8.11 (`src/main/updates.ts`), read in its source on 23 Dec 2026. It asks `github.com/Niikkk8/stray/releases/latest`, reads `latest.yml` from that release, downloads the installer named there to `%LOCALAPPDATA%\@strayapp-updater`, and runs it silently on quit or on "Restart to update".
+
+**What protects you:**
+
+- HTTPS to GitHub, with certificate checks by Electron's network stack. Somebody on the network cannot swap the file.
+- The SHA-512 of the installer in `latest.yml`. A damaged or incomplete download is thrown away. The release workflow refuses a `latest.yml` that does not match the installer it built.
+- Only a newer version is ever installed, never an older one, and only a published release: drafts and pre-releases are not seen.
+- No administrator rights. The installer is per user, and the helper that could ask for them (`elevate.exe`) is not shipped.
+
+**What does not:** there is no signature check. `electron-updater` compares the publisher of a downloaded installer only when the app is code-signed, and Stray is not. The checksum sits in the same release as the installer, so it proves the file arrived whole, not who made it. **Whoever can publish a release in this repository can run code on every computer that has updates switched on.** That is the maintainer's GitHub account, a token of it with write access, or a workflow in this repository. What stands in the way is the security of that account, and that the workflow only makes a draft, which a person publishes. If you do not want to rely on that, turn off "Keep Stray up to date", compare the SHA-256 yourself, or build from source. A code signing certificate would close this gap.
+
+A program that already runs as you could replace the downloaded installer before it runs. It could replace Stray itself just as well, so this gives it nothing new.
+
+Other rules, each with a test: no update code runs in a dev, screenshot or self-test run; the portable copy looks but does not download; a restart is refused while a visit is going on; switched off means no request at all; the random install id `electron-updater` would send is replaced by zeros. Failures go to the log and nowhere else.
 
 ## Abuse controls and their limits
 
@@ -132,6 +159,7 @@ Beyond the checklist:
 | Failed token attempts per IP | 10 a minute, then a 60 s lockout (also for a valid token)                                                                                                                           |
 | Friend-code lookups          | 10 a minute per identity and 30 a minute per IP, then a 5 minute lockout (the real code is refused too while locked)                                                                |
 | Friend requests              | 20 a day per identity, survives restarts                                                                                                                                            |
+| New friend codes             | 3 a day per identity, survives restarts                                                                                                                                             |
 | Visits                       | 5 requests a minute, one open visit per guest                                                                                                                                       |
 | Prints                       | 30 per visit                                                                                                                                                                        |
 | Visit length                 | 150 s; 10 s (plus 2 s grace) to answer                                                                                                                                              |
@@ -141,9 +169,9 @@ Beyond the checklist:
 | Start-up                     | refuses a host that is not loopback unless `--i-know-there-is-no-tls` is given                                                                                                      |
 | Logs                         | JSON lines with event types, sizes and 8-character id prefixes; no token, friend code, full user id or message content (a test greps the log of a busy run for every issued secret) |
 
-`npm run attack` runs 49 attacks against these rules and prints the table. These limits are counters in memory and reset on restart, except the daily friend-request count.
+`npm run attack` runs 52 attacks against these rules and prints the table. These limits are counters in memory and reset on restart, except the daily counts of friend requests and code changes.
 
-**Supabase side.** A trigger limits friend requests to 20 a day, and messages are limited as above. There is no per-minute lookup limit in SQL, so a friend code (about 1e8 possibilities) could be guessed faster than on a relay; a hit only allows a friend request. A friend with a modified app can broadcast any event name, extra fields or a theft with no visit on their own channel to you, as fast as the platform allows; the receiving app's checks and limits stop them. An Edge Function in front of Realtime would close that gap; it is not built.
+**Supabase side.** A trigger limits friend requests to 20 a day, and messages are limited as above. After 10 wrong friend codes in an hour nothing is looked up for that identity until the first of them is an hour old, right codes included. That is per identity, not per IP address: someone who keeps making new ones is slowed only by the platform's sign-in limit. A hit only allows a friend request. A friend with a modified app can broadcast any event name, extra fields or a theft with no visit on their own channel to you, as fast as the platform allows; the receiving app's checks and limits stop them. An Edge Function in front of Realtime would close that gap; it is not built.
 
 ## What we do not protect against
 
@@ -156,13 +184,14 @@ Beyond the checklist:
 - **Bearer tokens.** Anyone holding a relay token is that cat. There is no rotation, revocation or recovery on a relay.
 - **The relay admin endpoint** (`GET /admin/codes`) is guarded by a token in `data/admin-token` over plain HTTP. The file is created with mode 0600, which Windows ignores; there it inherits the folder's permissions, so keep the data folder under your own profile.
 - **A malicious relay** cannot make the app run code or read files, and its messages pass the same validation and limits as any friend's, but it can drop, delay or replay messages, and see the friend list it serves.
-- **Dependencies.** Production code has two runtime dependencies (`@supabase/supabase-js` and `ws`). Build tools carry advisories that are not reachable from our own files, see the dependency notes below.
+- **Dependencies.** Production code has three runtime dependencies (`@supabase/supabase-js`, `ws` and `electron-updater`). Build tools carry advisories that are not reachable from our own files, see the dependency notes below.
+- **A stolen maintainer account.** Updates are not signed, see [Updates](#updates).
 - **Windows only, and one local user.** The app does not defend against another process that can write to the user's `%APPDATA%\Stray` folder.
 
 ## Dependencies and supply chain
 
 - Every `package.json` pins exact versions; `package-lock.json` is committed. Dependabot opens one grouped npm PR and one grouped GitHub Actions PR a week.
-- `npm run audit:prod` (production dependencies) reports no vulnerabilities. `npm audit` including build tools reports findings in the dependency tree of `electron-builder` (`tar`, `glob`, `minimatch`, `semver`, `rimraf`, `temp`, and packages that depend on them). They are build-time only, run on this repo's own files, and none is on a path that handles untrusted archives or patterns here. They are documented rather than silenced, and will clear when `electron-builder` updates.
+- `npm run audit:prod` (production dependencies) reports no vulnerabilities. `electron-updater` 6.8.11 asks for `semver` 7.7, which has an advisory (slow range parsing, GHSA-rfgr-cjwv-66j6); an override in the root `package.json` gives it 7.8.6. `npm audit` including build tools reports findings in the dependency tree of `electron-builder` (`tar`, `glob`, `minimatch`, `semver`, `rimraf`, `temp`, and packages that depend on them). They are build-time only, run on this repo's own files, and none is on a path that handles untrusted archives or patterns here. They are documented rather than silenced, and will clear when `electron-builder` updates.
 - Install scripts: of everything installed, only `esbuild` (build tool) and `electron-winstaller` (part of `electron-builder`, build tool) declare one. Electron itself has none; its binary is downloaded the first time it is run.
 - `npm run check:licenses` checks every production package against an allowlist (MIT, ISC, BSD, Apache-2.0 and similar). `--all` also lists build tools; the one outside the allowlist is `truncate-utf8-bytes` (WTFPL, build-time only).
 - `npm run check:secrets` fails on keys, private key files, `.env` files, absolute user paths and personal email addresses in tracked files. The author email in git commit metadata is allowed.

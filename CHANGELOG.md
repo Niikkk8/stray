@@ -8,6 +8,28 @@ All notable changes to this project are documented here. The format follows [Kee
 
 If friends show as offline while they are online, this is the version that fixes it. Both of you should update.
 
+If you have 0.1.0, download this version once by hand and install it over the old one: 0.1.0 cannot update itself. Your cat and friends stay. From here on Stray keeps itself up to date.
+
+### Added
+
+- Stray updates itself. It looks on GitHub when it starts and once a day, downloads a new version in the background and installs it when you quit, or when you choose "Restart to update" (tray menu, or Settings, About), never during a visit. Settings, Preferences, "Keep Stray up to date" turns it off. The portable copy only tells you there is a new version. What protects an update while Stray is not code-signed: [docs/security.md](docs/security.md#updates).
+- Whose cat is it? You can add your own name under Settings, Your cat, and friends see "Niket (Biscuit)" where they saw "Biscuit". You can also give a friend a name only you see (their window, More). Notices, visits, signs, requests and messages use those names, or the cat's name when there is none. A friend code is only shown where you share it.
+- Change your friend code: Settings, Friends, "Change". The old code and old invite links stop working, your friends and blocks stay. Until now someone you had blocked could come back with a new cat and your old code.
+- The friends server stops looking up codes for an hour after 10 wrong ones.
+- Messages between friends, up to 200 characters. A message waits on the server until your friend's app picks it up, 7 days at most. Friends only, 10 a minute and 200 a day, counted by the server. Settings, Preferences has a switch to turn them off. They are not end-to-end encrypted, see [PRIVACY.md](PRIVACY.md).
+- Answer a sign in your own words, with "write..." next to the ready answers.
+- A recovery key (Settings, Preferences). It brings your cat, friend code and friends back on a new computer or after Windows was reset. Using it moves the cat: the other computer says so and can take it back.
+- "Delete all my data" now also deletes your cat, friendships and waiting messages from the friends service, and tells you if it could not reach it.
+
+### Changed
+
+- Settings, Friends is a house. Every friend's cat has a window: lit when they are online, dark with the blind down when not. Open one for messages, signs, a bed to send your cat to, and the rest. Requests wait at the front door. You can also drag your cat to a window.
+- "Brought home" moved to Your cat. The recovery key and the choice of friends server moved to Preferences.
+- The settings window is a little taller where the screen has room for it.
+- The uninstaller removes the installer copy that was left behind in `%LOCALAPPDATA%\@strayapp-updater`.
+- The uninstaller keeps your cat and friends unless you choose to delete them. Before, pressing Enter deleted them.
+- New look for every window and for the signs on the desktop, drawn in the cat's own pixels, by day and by night. A switch is your cat's head: awake is on, asleep is off. The bundled typeface is Jersey 10.
+
 ### Fixed
 
 - A friend who was online could show as offline until they restarted Stray. After sleep or a dropped connection the app rejoined but did not announce itself again. The fault was in the friend's app, so both of you need this version.
@@ -15,25 +37,16 @@ If friends show as offline while they are online, this is the version that fixes
 - Friends could stay unreachable after one failed connection attempt, or after the server closed a channel.
 - A network error while the sign-in was being renewed could start a new cat with an empty friends list. The app now waits and tries again.
 - A sign-in file Windows cannot open is kept aside instead of being overwritten.
-
-### Changed
-
-- The uninstaller keeps your cat and friends unless you choose to delete them. Before, pressing Enter deleted them.
-- The friends list shows each friend's cat, with Message, Send cat and Sign on the row and the rest under More.
-- Block and Remove ask for a second click.
-- New look for every window and for the signs on the desktop, drawn in the cat's own pixels, by day and by night. A switch is your cat's head: awake is on, asleep is off. The bundled typeface is Jersey 10.
-
-### In the app, not working yet
-
-- Messages between friends, answering a sign in your own words, a recovery key, and deleting your data from the friends service. The app has the code, the hosted friends service does not have its half yet. Until it does, the Messages window says that the server does not have messages, Settings shows no recovery key, the key box in the first-run window cannot bring a cat back, signs have no "write..." answer, and "Delete all my data" clears this computer only and says so.
+- When a friend removed you while you were writing to them, the Messages window went on to the next friend and your words with it. It now says who left, keeps what you typed on screen and waits until you pick someone.
+- Quitting while the first-run window was still open could end in an error message instead of quitting.
 
 ### Tested
 
 On one Windows 11 computer. Not tried yet: two real computers, or a laptop that really goes to sleep.
 
-- The 0.2.0 installer over an installed and running 0.1.0, and an uninstall (with the default answer) followed by a new install: friend code, friends and items were still there both times, and visits went both ways after each. The second cat was another copy of the app on the same computer, connected through the local relay.
-- The offline bug: 0.1.0 shows it when its connection is cut, 0.2.0 on the same data comes back within seconds. This ran on builds from source against a local copy of the friends service, not the hosted one. An earlier run of the same check against the hosted service passed twice out of three; in the third the friend was shown online the whole time, although the connection had been cut.
-- The unit and integration tests, and the attack suite (49 cases) against the relay.
+- The unit and integration tests, the attack suite (53 cases) against the relay, and two and three copies of the app against a local copy of the friends service.
+- Against the hosted service: reconnecting after a dropped connection, a message, a name and a code change between two throwaway cats.
+- An earlier 0.2.0 build installed over 0.1.0, and an uninstall (with the default answer) followed by a new install: friend code, friends and items were still there.
 
 ## [0.1.0] - 2026-12-20
 

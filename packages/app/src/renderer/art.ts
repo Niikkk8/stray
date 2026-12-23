@@ -208,6 +208,6 @@ export class Art {
   }
 
   fxPaths(): string[] {
-    return this.fx.sprites.filter((s) => s.group !== 'scene').map((s) => 'fx/' + s.file3x)
+    return this.fx.sprites.filter((s) => s.group !== 'scene' && s.group !== 'house').map((s) => 'fx/' + s.file3x)
   }
 }

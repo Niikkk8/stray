@@ -27,6 +27,7 @@ import {
   type Appearance,
   type ChatBox,
   type ChatStatus,
+  type CodeChange,
   type SignId,
   type VisitMessage
 } from '@stray/protocol'
@@ -49,6 +50,7 @@ export interface KeyStore {
 export interface RestoredCat {
   code: string
   name: string
+  person: string
   appearance: Appearance
 }
 
@@ -84,6 +86,8 @@ interface Row {
   kind: RelayFriend['kind']
   user_id: string
   pet_name: string
+  /** from migration 004 on */
+  person_name?: string | null
   appearance: Appearance
   friend_code: string
 }
@@ -97,9 +101,14 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
   readonly presenceIsExact = false
   status: RelayStatus = { state: 'idle' }
   friends: RelayFriend[] = []
+  /** `friends` is what the server says; until the first list arrived it is only empty */
+  listed = false
   code: string | null = null
   /** the project has chat and recovery keys (migration 002) */
   chatReady = false
+  /** the project knows the names of people (migration 004) */
+  namesReady = false
+  private listFn: 'friends_list' | 'friends_overview' = 'friends_list'
   private db: SupabaseClient<any, 'stray', any> | null = null // eslint-disable-line @typescript-eslint/no-explicit-any -- no generated types for this schema
   private uid: string | null = null
   private me: Me | null = null
@@ -119,6 +128,8 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
   private waiting = false
   /** refreshes run one after another, so two of them never open the same channel */
   private queue: Promise<void> = Promise.resolve()
+  /** saying who our cat is and changing its code run one after another: the answers carry the code */
+  private mine: Promise<unknown> = Promise.resolve()
   private syncing: Promise<void> | null = null
   private syncAgain = false
   /** set by disconnect(): whatever is still in flight may not write a sign-in, a key or a cat any more */
@@ -244,6 +255,7 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
       await db.realtime.setAuth()
       if (!(await this.findCat())) return
       await this.upsert()
+      await this.tellName()
       await this.keepKey()
       if (this.stopped) return
       await this.joinOwn()
@@ -349,8 +361,10 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
     this.setKey({ key, registered: true })
     const appearance = parseAppearance(r.appearance)
     if (appearance) {
-      this.me = { ...this.me!, name: r.name, appearance }
-      this.o.onRestored?.({ code: r.code, name: r.name, appearance })
+      // the name the person set on the other computer, or the one they have just set here
+      const person = shownName(await this.personName(null)) || this.me!.person
+      this.me = { ...this.me!, name: r.name, person, appearance }
+      this.o.onRestored?.({ code: r.code, name: r.name, person, appearance })
     }
     return 'ok'
   }
@@ -525,12 +539,70 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
 
   private async upsert(): Promise<void> {
     const me = this.me!
-    this.code = await this.rpc<string>('upsert_my_pet', {
-      p_name: me.name.slice(0, 24),
-      p_appearance: me.appearance,
-      p_level: 1
+    await this.inTurn(async () => {
+      this.code = await this.rpc<string>('upsert_my_pet', {
+        p_name: me.name.slice(0, 24),
+        p_appearance: me.appearance,
+        p_level: 1
+      })
+      this.o.onCode?.(this.code)
     })
-    this.o.onCode?.(this.code)
+  }
+
+  /** Null asks, an empty name deletes. Answers what the server holds, null also when it does not know names. */
+  private async personName(name: string | null): Promise<string | null> {
+    try {
+      const stored = await this.rpc<string | null>('set_person_name', { p_name: name })
+      this.namesReady = true
+      return stored
+    } catch (e) {
+      if (!missing(e as { code?: string })) throw e
+      this.namesReady = false
+      return null
+    }
+  }
+
+  /** Your own name, for friends. Without an answer the next poll says it again; nothing else waits for it. */
+  private async tellName(): Promise<void> {
+    await this.personName(this.me!.person).catch((e: unknown) => {
+      this.o.log(`online: name ${(e as Error).message}`)
+      this.stale = true
+    })
+  }
+
+  private inTurn<T>(work: () => Promise<T>): Promise<T> {
+    const done = this.mine.then(work)
+    this.mine = done.catch(() => undefined)
+    return done
+  }
+
+  /** A new friend code for this cat; the old one stops working. Friends keep us and see it by themselves. */
+  async changeCode(): Promise<CodeChange> {
+    if (!this.db || this.status.state !== 'connected') return 'offline'
+    try {
+      const status = await this.inTurn(async () => {
+        const r = await this.rpc<{ status: 'ok' | 'limit' | 'no_cat'; code?: string }>('change_friend_code')
+        if (r.code && !this.closed) {
+          this.code = r.code
+          this.o.onCode?.(r.code)
+        }
+        return r.status
+      })
+      if (status === 'limit') return 'limit'
+      if (status === 'no_cat') {
+        await this.refresh() // it moved away, and this finds out
+        return 'offline'
+      }
+      if (this.status.state === 'connected') this.setStatus({ state: 'connected', code: this.code ?? '' })
+      await this.refresh()
+      return 'ok'
+    } catch (e) {
+      if (missing(e as { code?: string })) return 'unavailable'
+      this.o.log(`online: code ${(e as Error).message}`)
+      // it may have happened all the same: the next poll asks which code counts
+      this.stale = true
+      return 'offline'
+    }
   }
 
   async updateMe(me: Me): Promise<void> {
@@ -540,6 +612,7 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
     try {
       await this.upsert()
       this.stale = false
+      await this.tellName()
     } catch (e) {
       const why = (e as Error).message
       if (why === 'moved') return this.movedAway()
@@ -552,11 +625,21 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
     return this.queue
   }
 
+  private async readList(): Promise<Row[]> {
+    try {
+      return await this.rpc<Row[]>(this.listFn)
+    } catch (e) {
+      if (this.listFn === 'friends_overview' || !missing(e as { code?: string })) throw e
+      this.listFn = 'friends_overview' // a project without migration 004: the same list without people's names
+      return this.rpc<Row[]>(this.listFn)
+    }
+  }
+
   private async readFriends(): Promise<void> {
     if (!this.db || !this.uid || this.stopped) return
     let rows: Row[]
     try {
-      rows = await this.rpc<Row[]>('friends_overview')
+      rows = await this.readList()
       // nobody there: no friends yet, you removed the last one, or the cat moved to another computer
       const ask = rows.length === 0 && this.chatReady && (this.friends.length > 0 || this.polls % CHAT_EVERY === 0)
       if (ask && (await this.rpc('cat_state')) === 'moved') return await this.movedAway()
@@ -565,6 +648,7 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
       return
     }
     if (this.stopped) return
+    this.listed = true
     const accepted = new Set(rows.filter((x) => x.kind === 'friend').map((x) => x.user_id))
     for (const uid of [...this.links.keys()]) if (!accepted.has(uid)) this.unlink(uid)
     for (const uid of accepted) if (!this.links.has(uid)) this.link(uid)
@@ -573,7 +657,8 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
       kind: x.kind,
       uid: x.user_id,
       code: x.friend_code,
-      name: shownName(x.pet_name, x.friend_code),
+      name: shownName(x.pet_name),
+      person: shownName(x.person_name),
       online: false, // filled in by changed()
       appearance: x.appearance
     }))
@@ -752,6 +837,7 @@ export class SupabaseTransport implements FriendsTransport, ChatPort {
     if (moved) await this.connect(this.me!)
     else {
       await this.upsert().catch((e: unknown) => this.o.log(`online: update ${(e as Error).message}`))
+      await this.tellName()
       this.setStatus({ state: 'connected', code: this.code ?? '' })
       await this.refresh()
       void this.syncChat()

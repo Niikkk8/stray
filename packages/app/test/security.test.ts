@@ -328,7 +328,8 @@ test('every IPC handler checks its sender and no channel is registered without o
     'settingsChanged',
     'settingsNotice',
     'chatChanged',
-    'settingsRelay'
+    'settingsRelay',
+    'settingsUpdate'
   ])
   for (const c of channels)
     if (!outbound.has(c)) assert.ok(registered.includes(c), `channel ${c} has no checked handler`)

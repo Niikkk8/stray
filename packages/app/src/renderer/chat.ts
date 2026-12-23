@@ -20,7 +20,10 @@ const SAME_TIME_MS = 5 * 60_000
 
 let v: ChatView
 let art: Art
+/** the friendship on show: a friend who changes their code is still the same one */
 let shown: string | null = null
+/** what was in the box when the friend on show left, to show it once more */
+let unsent: { id: string; words: string } | null = null
 /** the conversation as it is on the page, to leave it alone when only a dot changed */
 let drawn = ''
 /** what was typed for each friend and not sent */
@@ -42,7 +45,11 @@ function catButton(f: ChatFriend): HTMLButtonElement {
   b.setAttribute('role', 'tab')
   b.setAttribute('aria-selected', String(f.code === v.open))
   b.tabIndex = f.code === v.open ? 0 : -1
-  b.setAttribute('aria-label', `${f.name}, ${f.online ? 'online' : 'offline'}${f.unread ? `, ${f.unread} unread` : ''}`)
+  b.title = f.label
+  b.setAttribute(
+    'aria-label',
+    `${f.label}, ${f.online ? 'online' : 'offline'}${f.unread ? `, ${f.unread} unread` : ''}`
+  )
   b.append(Object.assign(document.createElement('canvas'), { width: 88, height: 78 }), make('span', 'name', f.name))
   if (f.unread) b.append(make('span', 'badge', String(f.unread)))
   b.addEventListener('click', () => void api.open(f.code))
@@ -128,27 +135,50 @@ const BLOCKED_BY: Record<ChatView['state'], string> = {
   unavailable: 'This friends server does not have messages.'
 }
 
+/** The friend you were writing to is no longer one. Nobody takes their place, and your words are not lost. */
+function renderGone(): void {
+  $('gone').hidden = v.gone === null
+  if (v.gone === null) {
+    unsent = null
+    return
+  }
+  // out of the box at once: whoever is picked next starts with their own words
+  if (shown !== null) {
+    if (shown === v.gone.id) unsent = { id: shown, words: text.value.trim() }
+    else drafts.set(shown, text.value)
+    shown = null
+    text.value = ''
+  }
+  $('goneText').textContent =
+    `${v.gone.name} is no longer in your friends list.` +
+    (v.friends.length ? ' Pick a cat above to write to someone else.' : '')
+  const words = unsent && unsent.id === v.gone.id ? unsent.words : ''
+  $('unsent').hidden = !words
+  $('unsent').textContent = words && `Not sent: ${words}`
+}
+
 function render(): void {
   const f = v.friends.find((x) => x.code === v.open)
-  $('nobody').hidden = v.friends.length > 0
+  $('nobody').hidden = v.friends.length > 0 || v.gone !== null
   $('talk').hidden = !f
   document.querySelector('footer')!.hidden = !f
   renderCats()
+  renderGone()
   if (!f) return
-  const switched = shown !== f.code
+  const switched = shown !== f.id
   if (switched) {
-    if (shown) drafts.set(shown, text.value)
-    shown = f.code
-    text.value = drafts.get(f.code) ?? ''
+    if (shown !== null) drafts.set(shown, text.value)
+    shown = f.id
+    text.value = drafts.get(f.id) ?? ''
     $('moreBox').hidden = true
     $('more').setAttribute('aria-expanded', 'false')
   }
-  $('who').textContent = f.name
+  $('who').textContent = f.label
   $('where').textContent = f.online ? 'online' : 'offline'
   $('where').classList.toggle('on', f.online)
 
   const lastMine = v.entries.filter((e) => e.state !== 'in').at(-1)
-  const talk = JSON.stringify([f.code, f.name, v.entries])
+  const talk = JSON.stringify([f.id, f.label, v.entries])
   const news = talk !== drawn
   drawn = talk
   // reading further up: a new message does not pull the page away

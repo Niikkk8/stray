@@ -27,7 +27,7 @@ There is one list of coats, accessories and items, in `packages/protocol/src/whi
 - Click-through: the strip ignores the mouse (`setIgnoreMouseEvents(true, { forward: true })`) except while the pointer is over an opaque pixel of a cat or an item. The renderer reads the sprite alpha to decide.
 - Pages are served from an `app://` scheme limited to `static/`, `dist/` and `assets/`, so sprite alpha can be read for hit tests without `file://`.
 - `src/behaviour/` is the brain: `cat.ts` (home cat), `visitor.ts` (visiting cat), `world.ts` (items, effects, both cats). It is pure TypeScript without Electron or the DOM. Each machine is `step(state, input, env, dt)` and returns the next state and events. Randomness comes from `env.rnd`, so a seed gives the same run, and animation lengths come from the sprite manifests, never from code. Distances are measured in cat sizes, so the cat behaves the same at 96, 144 and 192 px.
-- `src/friends/` is the friends layer: `session.ts` (visit rules and receive-side limits), `transport.ts` (the `FriendsTransport` interface), `chat.ts` and `chatLog.ts` (messages), `supabase.ts` (the default transport), `simulator.ts` (a scripted friend used only by tests and screenshot runs), `relay/transport.ts` (the relay client wrapped as a transport), `autoVisits.ts`, `invite.ts` (the `stray://add/<code>` parser).
+- `src/friends/` is the friends layer: `session.ts` (visit rules and receive-side limits), `transport.ts` (the `FriendsTransport` interface), `chat.ts` and `chatLog.ts` (messages), `codes.ts` (what is kept about a friend follows them to a new friend code), `supabase.ts` (the default transport), `simulator.ts` (a scripted friend used only by tests and screenshot runs), `relay/transport.ts` (the relay client wrapped as a transport), `autoVisits.ts`, `invite.ts` (the `stray://add/<code>` parser).
 
 ### Home cat
 
@@ -82,8 +82,13 @@ Refusals on the host: not a friend, blocked, that friend's Visits switch off, or
 ### Transports
 
 - **LocalSimulator** is a test fixture. It emits raw broadcasts, so the session's validation runs on every message. Only tests and the `--selftest` and `--capture` runs use it; a person using the app cannot select it.
-- **RelayTransport** connects to a relay over WebSocket with the client from `@stray/relay/client`. It sends `hello` (resuming the stored identity), `pet.upsert` (which returns the friend code) and `friend.list`, then waits. On close it reconnects with backoff from 1 s up to 60 s with jitter; `rate_limited` waits 60 s; `bad_token` stops with "failed". The session speaks friend codes and the relay speaks user ids; the transport maps them from `friend.list` and drops anything from a user that is not an accepted friend. Friend requests are explicit: Settings, Friends lists incoming requests with Accept and Decline.
+- **RelayTransport** connects to a relay over WebSocket with the client from `@stray/relay/client`. It sends `hello` (resuming the stored identity), `pet.upsert` (which returns the friend code) and `friend.list`, then waits. On close it reconnects with backoff from 1 s up to 60 s with jitter; `rate_limited` waits 60 s; `bad_token` stops with "failed". The session speaks friend codes and the relay speaks user ids; the transport maps them from `friend.list` and drops anything from a user that is not an accepted friend. Friend requests are explicit: in Settings, Friends, whoever asks stands at the front door, with Let in and Decline.
 - **SupabaseTransport** (`src/friends/supabase.ts`) is the default. It signs in anonymously and calls the functions in `packages/protocol/supabase/migrations`. Each friend has two private channels, one per direction, plus a presence channel per cat. The friends list is read every 15 seconds and on changes.
+
+### What a friend is called, and the page they live on
+
+- **Names** (`friends/names.ts`). A friend has up to three: the cat's, the person's own (optional, sent with the friendship) and a nickname kept in the viewer's `settings.json`. Nickname wins over the person's own name. Sentences use `labelOf` ("Niket (Biscuit)"), the name tag and signs on the desktop use `tagOf` ("Niket's Biscuit"), both fall back to the cat's name and never to the friend code. Names from others go through `shownName` first.
+- **The house** (`renderer/house.ts`) draws the friends page. It never moves a friend because of who is online, builds a window or an open room again only when something in it changed, and keeps the keyboard where it was.
 
 With "Auto visits" on (the default), the cat visits a random online friend every 6 to 12 minutes, never while it sleeps, a visit is on, or the app is paused.
 
@@ -129,7 +134,7 @@ A relay has none of this: its identity lives in `settings.json` and a lost token
 
 ## Packaging
 
-`npm run dist -w @stray/app` bundles with esbuild, then electron-builder produces a per-user NSIS installer and a portable zip in `packages/app/release/`. An `afterPack` hook flips the Electron fuses (see [security.md](security.md)). The installer is not code-signed.
+`npm run dist -w @stray/app` bundles with esbuild, then electron-builder produces a per-user NSIS installer and a portable zip in `packages/app/release/`. An `afterPack` hook flips the Electron fuses (see [security.md](security.md)). The installer is not code-signed. `latest.yml` and the `.blockmap` next to it are what installed copies read to update themselves (`src/main/updates.ts`, [security.md](security.md#updates)).
 
 ## Footprint
 

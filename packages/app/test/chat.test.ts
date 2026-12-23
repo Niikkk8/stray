@@ -214,7 +214,13 @@ function trip(opts: { exact: boolean; online: boolean; silent?: boolean; refuse?
   const clock = new FakeClock()
   const sim = new LocalSimulator(clock, { rnd: seeded(5), shooChance: 0, ...opts })
   Object.assign(sim, { presenceIsExact: opts.exact, isOnline: () => opts.online })
-  const me = { userId: 'u', code: 'biscuit-comet-23', name: 'Biscuit', appearance: fakeFriend(A).appearance }
+  const me = {
+    userId: 'u',
+    code: 'biscuit-comet-23',
+    name: 'Biscuit',
+    person: '',
+    appearance: fakeFriend(A).appearance
+  }
   const told: string[] = []
   const logged: string[] = []
   const world: string[] = []
@@ -229,6 +235,7 @@ function trip(opts: { exact: boolean; online: boolean; silent?: boolean; refuse?
     world: (c) => world.push(c.type),
     tell: (t) => told.push(t),
     nameOf: () => 'Noodle',
+    tagOf: (_, cat) => cat,
     canWrite: () => true,
     onWrite: () => undefined,
     notify: (t) => logged.push(t),

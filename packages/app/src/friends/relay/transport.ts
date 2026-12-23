@@ -11,7 +11,7 @@
 
 import { RelayClient, RelayError, type Identity } from '@stray/relay/client'
 import { SIGNS, isChatText, isOneOf, shownName } from '@stray/protocol'
-import type { Appearance, FriendRow, SignId, VisitMessage } from '@stray/protocol'
+import type { Appearance, CodeChange, FriendRow, SignId, VisitMessage } from '@stray/protocol'
 import type { ChatIn, ChatPort, ChatSent, Clock, FriendsTransport, IncomingHandler, Me } from '../transport'
 
 export type RelayStatus =
@@ -26,7 +26,10 @@ export interface RelayFriend {
   kind: FriendRow['kind']
   uid: string
   code: string
+  /** the cat's name, safe to show; can be empty */
   name: string
+  /** the person's own name, safe to show; empty = not said */
+  person: string
   online: boolean
   appearance: Appearance
 }
@@ -66,9 +69,13 @@ export class RelayTransport implements FriendsTransport, ChatPort {
   readonly presenceIsExact = true
   status: RelayStatus = { state: 'idle' }
   friends: RelayFriend[] = []
+  /** `friends` is what the server says; until the first list arrived it is only empty */
+  listed = false
   code: string | null = null
   /** false for a relay from before chat */
   chatReady = false
+  /** false for a relay from before people had names */
+  namesReady = false
   private client: RelayClient | null = null
   private identity: Identity | null
   private me: Me | null = null
@@ -141,10 +148,47 @@ export class RelayTransport implements FriendsTransport, ChatPort {
     if (this.client?.isOpen) {
       try {
         this.code = await this.client.upsertPet(me.name.slice(0, 24), me.appearance, 1)
+        await this.tellName(this.client)
       } catch (e) {
         this.o.log(`relay: pet.upsert ${describe(e)}`)
       }
     }
+  }
+
+  /** Your own name, for friends. A relay from before that does not know the word, and everything else goes on. */
+  private async tellName(c: RelayClient): Promise<void> {
+    try {
+      await c.setPerson(this.me!.person)
+      this.namesReady = true
+    } catch (e) {
+      if (e instanceof RelayError && e.code === 'unknown_op') this.namesReady = false
+      else this.o.log(`relay: pet.person ${describe(e)}`)
+    }
+  }
+
+  /** A new friend code for this cat; the old one stops working. */
+  async changeCode(): Promise<CodeChange> {
+    const c = this.client
+    if (!c?.isOpen || this.status.state !== 'connected') return 'offline'
+    try {
+      const code = await c.changeCode()
+      if (code === null) return 'limit'
+      this.took(code)
+      await this.refresh()
+      return 'ok'
+    } catch (e) {
+      this.o.log(`relay: pet.newcode ${describe(e)}`)
+      if (e instanceof RelayError && e.code === 'unknown_op') return 'unavailable'
+      // it may have happened all the same: this asks which code counts
+      await this.updateMe(this.me!)
+      if (this.code) this.took(this.code)
+      return 'offline'
+    }
+  }
+  private took(code: string): void {
+    this.code = code
+    this.o.onCode?.(code)
+    if (this.status.state === 'connected') this.setStatus({ state: 'connected', code })
   }
 
   private sleep(ms: number): Promise<void> {
@@ -182,6 +226,7 @@ export class RelayTransport implements FriendsTransport, ChatPort {
         const me = this.me!
         this.code = await c.upsertPet(me.name.slice(0, 24), me.appearance, 1)
         this.o.onCode?.(this.code)
+        await this.tellName(c)
         await this.refresh()
         this.attempt = 0
         this.chatReady = await c.syncChat().then(
@@ -222,12 +267,14 @@ export class RelayTransport implements FriendsTransport, ChatPort {
     if (!c?.isOpen) return
     try {
       const rows = await c.listFriends()
+      this.listed = true
       this.friends = rows.map((r) => ({
         id: r.id,
         kind: r.kind,
         uid: r.uid,
         code: r.code,
-        name: shownName(r.name, r.code),
+        name: shownName(r.name),
+        person: shownName(r.person),
         online: r.online,
         appearance: r.appearance
       }))

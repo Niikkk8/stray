@@ -196,6 +196,10 @@ export class Relay {
     switch (op) {
       case 'pet.upsert':
         return this.upsertPet(c, id, fr)
+      case 'pet.person':
+        return this.setPerson(c, id, fr)
+      case 'pet.newcode':
+        return this.changeCode(c, id, fr)
       case 'friend.request':
         return this.friendRequest(c, id, fr)
       case 'friend.respond':
@@ -305,6 +309,62 @@ export class Relay {
     if (!old) this.store.flush() // a first friend code is handed out: do not lose it
     this.notifyFriendsOf(uid)
     this.reply(c, id, { ok: true, code })
+  }
+
+  /** Mirrors stray.set_person_name: null asks, an empty name deletes. */
+  private setPerson(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    if (!this.strict(fr, ['name'])) return this.fail(c, id, 'bad_args')
+    const me = c.uid!
+    const people = this.store.state.people
+    if (fr.name !== null) {
+      if (!this.store.state.pets[me]) return this.fail(c, id, 'no_pet')
+      const name = fr.name === '' ? '' : parseCatName(fr.name)
+      if (name === null) return this.fail(c, id, 'bad_name')
+      if ((people[me] ?? '') !== name) {
+        if (name) people[me] = name
+        else delete people[me]
+        this.store.touch()
+        this.notifyFriendsOf(me)
+      }
+    }
+    this.reply(c, id, { ok: true, name: people[me] ?? null })
+  }
+
+  /** Mirrors stray.change_friend_code: the old code leads nowhere, friends and blocks stay. */
+  private changeCode(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    if (!this.strict(fr, [])) return this.fail(c, id, 'bad_args')
+    const me = c.uid!
+    const pet = this.store.state.pets[me]
+    if (!pet) return this.fail(c, id, 'no_pet')
+    const now = this.cfg.clock()
+    const log = (this.store.state.codeLog[me] ?? []).filter((t) => t > now - 86_400_000)
+    if (log.length >= this.cfg.codeChangesPerDay) return this.reply(c, id, { ok: true, status: 'limit' })
+    const old = pet.code
+    let code: string
+    // the old one is still in the index, so it is never drawn again here
+    do code = generateCode(this.cfg.rand)
+    while (this.codeIndex.has(code))
+    this.codeIndex.delete(old)
+    this.codeIndex.set(code, me)
+    pet.code = code
+    this.store.state.codeLog[me] = [...log, now]
+    const told: string[] = []
+    this.store.state.friendships = this.store.state.friendships.filter((f) => {
+      // whoever sent an open request would read the new code in their own list
+      if (f.addressee === me && f.status === 'pending') {
+        told.push(f.requester)
+        return false
+      }
+      if (f.status === 'blocked' && f.blockedBy !== me && (f.requester === me || f.addressee === me))
+        f.blockedCode ??= old
+      return true
+    })
+    this.store.touch()
+    this.store.flush() // a code is handed out: do not lose it
+    this.reply(c, id, { ok: true, status: 'ok', code })
+    this.pushTo(me, { push: 'friends' })
+    for (const uid of told) this.pushTo(uid, { push: 'friends' })
+    this.notifyFriendsOf(me)
   }
 
   private friendOf(a: string, b: string): Friendship | undefined {
@@ -418,6 +478,11 @@ export class Relay {
       const other = f.requester === me ? f.addressee : f.requester
       const p = this.store.state.pets[other]
       if (!p) continue
+      // for friends, and for whoever is asked: not for somebody who only typed a code
+      const person =
+        f.status === 'accepted' || (f.status === 'pending' && f.addressee === me)
+          ? this.store.state.people[other]
+          : undefined
       rows.push({
         id: f.id,
         kind:
@@ -430,9 +495,10 @@ export class Relay {
                 : 'outgoing',
         uid: other,
         name: p.name,
+        ...(person ? { person } : {}),
         appearance: p.appearance,
         level: p.level,
-        code: p.code,
+        code: (f.status === 'blocked' && f.blockedCode) || p.code,
         // only accepted friends learn who is online
         online: f.status === 'accepted' && this.isOnline(other)
       })

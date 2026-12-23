@@ -8,7 +8,6 @@ import {
   COATS,
   REPLIES,
   SIGNS,
-  codeLabel,
   encodeVisitMessage,
   hashString,
   itemsForVisit,
@@ -42,6 +41,8 @@ const SIM_HOST_ANSWER_MS = 700
 export const SIM_REPLY_MS = 2500
 const SIM_HOST_SHOO_DELAY_MS = 1500
 
+const CAT_NAMES = ['Mochi', 'Pickle', 'Bean', 'Tofu', 'Olive', 'Miso', 'Waffle', 'Sushi']
+
 /** Same code -> same fake friend: id, name and look. */
 export function fakeFriend(code: string): { userId: string; name: string; appearance: Appearance } {
   const h = hashString(code)
@@ -50,7 +51,7 @@ export function fakeFriend(code: string): { userId: string; name: string; appear
   const h3 = hashString(code + '#3')
   const h4 = hashString(code + '#4')
   const userId = `${hex(h, 8)}-${hex(h2, 4)}-4${hex(h2 >>> 4, 3)}-a${hex(h3, 3)}-${hex(h3, 4)}${hex(h4, 8)}`
-  const name = codeLabel(code)
+  const name = CAT_NAMES[h % CAT_NAMES.length]!
   const appearance: Appearance = {
     coat: COATS[h % COATS.length]!,
     pattern: 'tabby',
@@ -248,9 +249,9 @@ export const DEMO_FRIEND = 'noodle-pickle-47'
 /** The friends list of a screenshot run. */
 export const DEMO_ROWS = (
   [
-    [DEMO_FRIEND, 'friend', true],
-    ['otter-comet-42', 'friend', true],
-    ['mochi-pebble-12', 'friend', false],
-    ['waffle-comet-31', 'incoming', false]
+    [DEMO_FRIEND, 'friend', true, 'Niket'],
+    ['otter-comet-42', 'friend', true, ''],
+    ['mochi-pebble-12', 'friend', false, ''],
+    ['waffle-comet-31', 'incoming', false, '']
   ] as const
-).map(([code, kind, online], i) => ({ id: i + 1, kind, code, online, ...fakeFriend(code) }))
+).map(([code, kind, online, person], i) => ({ id: i + 1, kind, code, online, person, ...fakeFriend(code) }))

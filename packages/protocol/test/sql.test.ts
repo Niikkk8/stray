@@ -360,8 +360,9 @@ test('recovery keys: shape, forgiving input, no look-alikes', () => {
   assert.equal(new Set(Array.from({ length: 200 }, key)).size, 200)
 })
 
-test('a cat name from the server is shown without line breaks, direction tricks or as nothing at all', () => {
-  assert.equal(shownName('Biscuit', 'otter-comet-42'), 'Biscuit')
-  assert.equal(shownName('\u202Eevil\nline', 'otter-comet-42'), 'evil line')
-  for (const v of ['\u200B\u200B', '', null, 7]) assert.equal(shownName(v, 'otter-comet-42'), 'otter-comet-42')
+test('a name from the server is shown without line breaks or direction tricks, and cut', () => {
+  assert.equal(shownName('Biscuit'), 'Biscuit')
+  assert.equal(shownName('\u202Eevil\nline'), 'evil line')
+  assert.equal([...shownName('\u{1F408}'.repeat(99))].length, 24)
+  for (const v of ['\u200B\u200B', '', null, 7, {}]) assert.equal(shownName(v), '')
 })

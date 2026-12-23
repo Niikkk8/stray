@@ -1,6 +1,7 @@
 // The messages kept on this computer. Pure: the file and its encryption belong to the caller.
 // The server drops a message once it was picked up, so this is the only copy.
 import { SIGNS, isChatText, isOneOf, isValidCode, type SignId } from '@stray/protocol'
+import type { CodeMoves } from './codes'
 import type { ChatIn, ChatSendStatus } from './transport'
 
 /** Messages kept per friend; the oldest go first. */
@@ -124,8 +125,9 @@ export class ChatLog {
     return e
   }
 
-  sent(code: string, key: number, r: { status: ChatSendStatus; id?: number }): void {
-    const e = this.all.get(code)?.entries.find((x) => x.key === key)
+  /** By key alone: the friend may have changed their code while the message was on its way. */
+  sent(key: number, r: { status: ChatSendStatus; id?: number }): void {
+    const e = [...this.all.values()].flatMap((c) => c.entries).find((x) => x.key === key)
     if (!e) return
     if (r.status === 'sent') {
       e.state = 'waiting'
@@ -160,6 +162,27 @@ export class ChatLog {
     c.unread = 0
     this.store()
     return true
+  }
+
+  /** Friends who changed their code keep their conversation. */
+  move(moves: CodeMoves): void {
+    if (![...moves.keys()].some((c) => this.all.has(c))) return
+    const next = new Map<string, Conversation>()
+    for (const [code, c] of this.all) {
+      const to = moves.get(code) ?? code
+      const there = next.get(to)
+      next.set(
+        to,
+        there
+          ? {
+              entries: [...there.entries, ...c.entries].sort((a, b) => a.at - b.at).slice(-KEEP_PER_FRIEND),
+              unread: Math.min(KEEP_PER_FRIEND, there.unread + c.unread)
+            }
+          : c
+      )
+    }
+    this.all = next
+    this.store()
   }
 
   forget(code: string): void {

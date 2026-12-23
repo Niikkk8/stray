@@ -51,11 +51,14 @@ export function isChatText(v: unknown): v is string {
   return n >= 1 && n <= CHAT_MAX && v.trim() === v && !HIDDEN_ANY.test(v) && !/\p{Cs}/u.test(v)
 }
 
+/** Longest name of a cat or a person that is shown, in code points. */
+export const SHOWN_NAME_MAX = 24
 /**
- * A cat's name as the server hands it out -> what to show. The database checks only its length, so a changed
- * app can store line breaks, direction overrides or nothing visible. `code` stands in when nothing is left.
+ * A name as the server hands it out, of a cat or of its person -> what to show. The database checks only its
+ * length, so a changed app can store line breaks, direction overrides or nothing visible. Empty when nothing is
+ * left: the app has words for that, and they are never the friend code.
  */
-export function shownName(v: unknown, code: string): string {
-  if (typeof v !== 'string') return code
-  return [...v.replace(/\s+/g, ' ').replace(HIDDEN_ALL, '')].slice(0, 24).join('').trim() || code
+export function shownName(v: unknown): string {
+  if (typeof v !== 'string') return ''
+  return [...v.replace(/\s+/g, ' ').replace(HIDDEN_ALL, '')].slice(0, SHOWN_NAME_MAX).join('').trim()
 }

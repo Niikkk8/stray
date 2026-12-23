@@ -88,6 +88,7 @@ function session(consent: Partial<Consent> = {}) {
     userId: '11111111-2222-4333-8444-555555555555',
     code: 'biscuit-comet-23',
     name: 'Biscuit',
+    person: '',
     appearance: fakeFriend('biscuit-comet-23').appearance
   }
   const commands: string[] = []
@@ -104,6 +105,7 @@ function session(consent: Partial<Consent> = {}) {
     world: (cmd) => commands.push(cmd.type),
     tell: () => undefined,
     nameOf: (c) => c,
+    tagOf: (_, cat) => cat,
     canWrite: () => true,
     onWrite: (c, about) => written.push([c, about]),
     notify: () => undefined,

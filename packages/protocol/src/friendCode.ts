@@ -7,11 +7,19 @@ import { WORDS } from './words.js'
  * Entropy: 1024 words x 1024 words x 100 numbers = 104,857,600 codes, about 1e8 or 26.7 bits.
  * That is small on purpose: a code is read aloud and typed by a person, and it is not a
  * credential. All it does is let someone ask to be your friend. The defence against guessing
- * is rate limiting (the relay allows 10 lookups a minute, then a lockout) and that a request
+ * is rate limiting (a lockout after a few wrong codes, on both servers) and that a request
  * needs your accept. A code gives no access to visits, messages or any data.
  */
 const CODE_WORD_COUNT = WORDS.length
 export const CODE_COUNT = CODE_WORD_COUNT * CODE_WORD_COUNT * 100
+
+/** How often a cat may get a new code. Counted by the server; the SQL (003_change_code.sql) has the same number. */
+export const CODE_CHANGES_PER_DAY = 3
+/** Wrong codes in an hour before the hosted service stops looking any up. The relay counts by the minute. */
+export const WRONG_CODES_PER_HOUR = 10
+
+/** What came of asking for a new friend code. */
+export type CodeChange = 'ok' | 'limit' | 'offline' | 'unavailable'
 
 const WORD_SET: ReadonlySet<string> = new Set(WORDS)
 const SHAPE = /^([a-z]{3,7})-([a-z]{3,7})-(\d{2})$/

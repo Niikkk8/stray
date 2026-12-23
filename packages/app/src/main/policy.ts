@@ -175,11 +175,12 @@ export function overlayWindowOptions(bounds: Rectangle, ctx: WindowContext): Bro
 }
 
 export function settingsWindowOptions(
-  ctx: WindowContext & { icon: BrowserWindowConstructorOptions['icon'] }
+  ctx: WindowContext & { icon: BrowserWindowConstructorOptions['icon']; room?: number }
 ): BrowserWindowConstructorOptions {
   return {
     width: 600,
-    height: 620,
+    // `room` = what the screen has for a window and its title bar: a laptop at 150 % has less than we would like
+    height: Math.max(560, Math.min(680, (ctx.room ?? 800) - 40)),
     useContentSize: true,
     resizable: false,
     maximizable: false,

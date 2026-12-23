@@ -18,6 +18,8 @@ export interface Friendship {
   addressee: string
   status: 'pending' | 'accepted' | 'blocked'
   blockedBy: string | null
+  /** the code the blocker knew, once the blocked person changed theirs */
+  blockedCode?: string
   createdAt: number
 }
 export interface WaitingChat {
@@ -33,9 +35,13 @@ export interface State {
   nextFriendId: number
   identities: Record<string, Identity>
   pets: Record<string, Pet>
+  /** the person's name per uid, for those who set one */
+  people: Record<string, string>
   friendships: Friendship[]
   /** friend request timestamps per uid (the 20 a day limit survives a restart) */
   requestLog: Record<string, number[]>
+  /** when somebody changed their friend code, for a day */
+  codeLog: Record<string, number[]>
   /** chat messages nobody has picked up yet */
   chat: WaitingChat[]
   nextChatId: number
@@ -50,8 +56,10 @@ const emptyState = (): State => ({
   nextFriendId: 1,
   identities: {},
   pets: {},
+  people: {},
   friendships: [],
   requestLog: {},
+  codeLog: {},
   chat: [],
   nextChatId: 1,
   chatLog: {},

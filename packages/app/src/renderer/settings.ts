@@ -1,142 +1,58 @@
 // Settings window: your cat, friends, preferences, about.
-import { SIGNS, normalizeRecoveryKey, type ItemId } from '@stray/protocol'
+import { normalizeRecoveryKey, type ItemId } from '@stray/protocol'
 import { describeConnection } from '../friends/connection'
 import { formatMinute, parseTime } from '../settings/quiet'
-import { allowsVisits, REPORT_REASONS, type ReportReason, type Settings } from '../settings/schema'
+import type { Settings } from '../settings/schema'
 import { PRESETS, withReminder } from '../settings/reminders'
-import { SIGN_TEXT } from '../behaviour/notes'
-import type { Info, RelayFriend, RelayView, RestoreReply } from '../shared'
+import type { Info, RelayView, RestoreReply, UpdateView } from '../shared'
+import { DOWNLOAD_LINK } from '../brand'
 import { ASSETS } from './art'
 import { drawHead } from './head'
-import { signIcon } from './signboard'
-import { REASON_LABEL, addFriendMessage, restoreMessage } from './messages'
+import { CODE_CHANGED, addFriendMessage, restoreMessage } from './messages'
 import { settingsApi as api } from './bridge'
 import { askTwice } from './twice'
+import { mountHouse, type House } from './house'
 import { mountCustomise, type Customise } from './customise'
 import { inviteLink } from '../friends/invite'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 let s: Settings
 let info: Info
-let relay: RelayView = { status: { state: 'idle' }, friends: [], code: null, canRestore: false, signInLost: false }
+let update: UpdateView = { kind: 'off', version: null }
+let relay: RelayView = {
+  status: { state: 'idle' },
+  friends: [],
+  code: null,
+  canRestore: false,
+  signInLost: false,
+  canName: true,
+  trip: null
+}
 /** when the relay status last changed, so "reconnecting in N s" can count down */
 let relayAt = Date.now()
 let countdown: ReturnType<typeof setInterval> | null = null
 let customise: Customise | null = null
+let house: House | null = null
 
-function button(text: string, fn: () => void | Promise<void>): HTMLButtonElement {
-  const b = Object.assign(document.createElement('button'), { textContent: text })
-  b.addEventListener('click', () => void fn())
-  return b
-}
-/** A button that asks once more in its own place before it does something you cannot take back. */
-function sure(text: string, question: string, fn: () => void | Promise<void>): HTMLButtonElement {
-  const b = Object.assign(document.createElement('button'), { textContent: text })
-  askTwice(b, question, () => void fn())
-  return b
-}
 type ToggleKey =
-  'wander' | 'mouseReact' | 'startWithWindows' | 'doNotDisturb' | 'autoVisits' | 'quietEnabled' | 'hotkeys' | 'chat'
-type FriendAction = 'accept' | 'decline' | 'cancel' | 'remove' | 'block' | 'unblock'
+  | 'wander'
+  | 'mouseReact'
+  | 'startWithWindows'
+  | 'doNotDisturb'
+  | 'autoVisits'
+  | 'quietEnabled'
+  | 'hotkeys'
+  | 'chat'
+  | 'autoUpdate'
 
-/** One line about a friend, under the list it is about. */
+/** One line about what just happened. It fades, a screen reader has read it by then. */
+let fade: ReturnType<typeof setTimeout> | undefined
 function say(text: string): void {
-  $('friendMsg').textContent = text
-}
-
-async function sendCat(f: RelayFriend): Promise<void> {
-  const res = await api.visit(f.code)
-  say(
-    res === 'sent'
-      ? `Asking ${f.name}...`
-      : res === 'busy'
-        ? 'A visit is already going on.'
-        : res === 'offline'
-          ? `${f.name} is offline.`
-          : 'Not a friend.'
-  )
-}
-
-/** What is unfolded under a friend. Kept here so a refresh of the list does not close it. */
-let unfolded: { code: string; what: 'signs' | 'more' } | null = null
-
-/** A button that opens a row of choices under the friend. */
-function unfold(label: string, code: string, what: 'signs' | 'more'): HTMLButtonElement {
-  const open = unfolded?.code === code && unfolded.what === what
-  const b = button(label, () => {
-    unfolded = open ? null : { code, what }
-    render()
-    document.querySelector<HTMLElement>(`li[data-code="${code}"] .${what}`)?.focus()
-  })
-  b.className = what
-  b.setAttribute('aria-expanded', String(open))
-  return b
-}
-
-/** The eight signs; one click sends it. */
-function signRow(f: RelayFriend): HTMLElement {
-  const box = Object.assign(document.createElement('div'), { className: 'under signrow' })
-  for (const sign of SIGNS) {
-    const b = button(SIGN_TEXT[sign], async () => {
-      const res = await api.sign(f.code, sign)
-      unfolded = null
-      render()
-      say(
-        res === 'sent'
-          ? `Sent "${SIGN_TEXT[sign]}" to ${f.name}.`
-          : res === 'maybe'
-            ? `Sent, but ${f.name} looks offline. A sign is not kept for later, a message is.`
-            : res === 'offline'
-              ? `${f.name} is offline.`
-              : 'Not a friend.'
-      )
-    })
-    // the heart's picture says it already
-    if (sign === 'heart') {
-      b.textContent = ''
-      b.setAttribute('aria-label', 'heart')
-    }
-    b.prepend(signIcon(sign))
-    box.append(b)
-  }
-  return box
-}
-
-/** Things you do once in a while: the visits switch, report, block, remove. */
-function moreRow(f: RelayFriend): HTMLElement {
-  const box = Object.assign(document.createElement('div'), { className: 'under' })
-  const allowed = allowsVisits(s, f.code)
-  const visits = button(allowed ? 'Stop their visits' : 'Allow their visits', async () => {
-    s = await api.allowVisits(f.code, !allowed)
-    render()
-  })
-  const block = sure('Block', 'Block?', async () => {
-    s = await api.block(f.code)
-    say(`Blocked ${f.name}. Your messages with them are deleted here.`)
-    render()
-  })
-  const remove = sure('Remove', 'Remove?', async () => {
-    say((await api.respond(f.id, 'remove')) === 'ok' ? `Removed ${f.name}.` : 'That did not work.')
-  })
-  box.append(visits, block, remove, reportMenu(f))
-  return box
-}
-
-/** Report = block this friend and keep a note on this computer. Nothing is sent anywhere but the block. */
-function reportMenu(f: RelayFriend): HTMLSelectElement {
-  const sel = document.createElement('select')
-  sel.setAttribute('aria-label', `Report ${f.name}`)
-  sel.title = 'Blocks this friend and keeps a note on this computer. No text is uploaded.'
-  sel.append(Object.assign(document.createElement('option'), { value: '', textContent: 'Report and block...' }))
-  for (const r of REPORT_REASONS)
-    sel.append(Object.assign(document.createElement('option'), { value: r, textContent: REASON_LABEL[r] }))
-  sel.addEventListener('change', async () => {
-    if (!sel.value) return
-    s = await api.report(f.code, sel.value as ReportReason)
-    say(`Reported and blocked ${f.name}.`)
-    render()
-  })
-  return sel
+  const line = $('friendMsg')
+  line.textContent = text
+  line.classList.remove('old')
+  clearTimeout(fade)
+  fade = setTimeout(() => line.classList.add('old'), 5000)
 }
 
 async function save(patch: Partial<Settings>): Promise<void> {
@@ -214,89 +130,16 @@ function render(): void {
   renderConnection()
   $('netNote').textContent =
     'Your own server gets what ours would: your cat\u2019s look and name, signs, visits and your messages.'
-  const list = $('friendList')
-  list.innerHTML = ''
   const code = currentCode()
   $('myCode').textContent = code ?? 'Waiting for a code'
   $('myCode').classList.toggle('pending', !code)
   ;($('copy') as HTMLButtonElement).disabled = !code
   ;($('copyLink') as HTMLButtonElement).disabled = !code
-  renderRelayFriends(list)
+  $('newCode').hidden = !code || relay.status.state !== 'connected'
+  house?.render()
   renderKey()
   renderLoot()
   renderPreferences()
-}
-
-function friendRow(f: RelayFriend): HTMLLIElement {
-  const li = document.createElement('li')
-  li.dataset.code = f.code
-  const face = Object.assign(document.createElement('canvas'), { width: 88, height: 78, className: 'cat' })
-  customise?.art.face(face, f, f.kind === 'friend' && !f.online ? 'sleep' : 'idle')
-  const who = Object.assign(document.createElement('div'), { className: 'who' })
-  const name = Object.assign(document.createElement('b'), { textContent: f.name })
-  const tag = {
-    friend: f.online ? 'online' : 'offline',
-    incoming: 'wants to be friends',
-    outgoing: 'has not answered yet',
-    blocked: 'blocked'
-  }[f.kind]
-  const state = Object.assign(document.createElement('span'), {
-    className: f.kind === 'friend' && f.online ? 'tag on' : 'tag',
-    textContent: tag
-  })
-  who.append(name, state)
-  // a friend's code is under More; before that it is how you know who is asking
-  if (f.kind !== 'friend' || (unfolded?.code === f.code && unfolded.what === 'more'))
-    who.append(Object.assign(document.createElement('span'), { className: 'code', textContent: f.code }))
-  const acts = Object.assign(document.createElement('div'), { className: 'acts' })
-  const act = (a: FriendAction) => async () => {
-    say((await api.respond(f.id, a)) === 'ok' ? '' : 'That did not work.')
-  }
-  li.append(face, who, acts)
-  if (f.kind === 'incoming') {
-    const yes = button('Accept', act('accept'))
-    yes.className = 'primary'
-    acts.append(yes, button('Decline', act('decline')))
-  }
-  if (f.kind === 'outgoing') acts.append(button('Cancel', act('cancel')))
-  if (f.kind === 'blocked')
-    acts.append(
-      button('Unblock', async () => {
-        s = await api.unblock(f.code)
-        render()
-      })
-    )
-  if (f.kind === 'friend') {
-    if (s.chat) {
-      const write = button(f.unread ? `Message (${f.unread})` : 'Message', () => void api.message(f.code))
-      if (f.unread) write.className = 'primary'
-      acts.append(write)
-    }
-    acts.append(
-      button('Send cat', () => sendCat(f)),
-      unfold('Sign', f.code, 'signs'),
-      unfold('More', f.code, 'more')
-    )
-    for (const b of acts.children) if (!b.classList.contains('primary')) b.classList.add('plain')
-    if (unfolded?.code === f.code) li.append(unfolded.what === 'signs' ? signRow(f) : moreRow(f))
-  }
-  return li
-}
-
-function renderRelayFriends(list: HTMLElement): void {
-  const order = { incoming: 0, friend: 1, outgoing: 2, blocked: 3 }
-  const rows = [...relay.friends].sort((a, b) => order[a.kind] - order[b.kind] || Number(b.online) - Number(a.online))
-  list.append(...rows.map(friendRow))
-  if (rows.length === 0)
-    list.append(
-      Object.assign(document.createElement('li'), {
-        className: 'empty',
-        textContent:
-          relay.status.state === 'connected'
-            ? 'No friends yet. Add a code above, or give yours out.'
-            : 'Your friends show here once Stray is connected.'
-      })
-    )
 }
 
 // ---------- the recovery key ----------
@@ -314,16 +157,19 @@ function renderKey(): void {
     : 'Not saved yet. This key brings your cat and its friends back after a reinstall or on another computer.'
 }
 
-async function restored(work: Promise<RestoreReply>, msg: HTMLElement): Promise<boolean> {
-  msg.textContent = 'Looking for your cat...'
+async function restored(work: Promise<RestoreReply>, tell: (text: string) => void): Promise<boolean> {
+  tell('Looking for your cat...')
   const r = await work.catch((): RestoreReply => 'offline')
-  msg.textContent = restoreMessage(r)
+  tell(restoreMessage(r))
   if (r !== 'ok') return false
   key = null
   ;({ settings: s, relay } = await api.get())
   render()
   return true
 }
+
+/** Who a thing came from; they may have left since. */
+const friendOf = (code: string): string => relay.friends.find((f) => f.code === code)?.label ?? 'a friend'
 
 function renderLoot(): void {
   const loot = $('loot')
@@ -343,8 +189,8 @@ function renderLoot(): void {
         src: ASSETS + 'fx/' + sp.file3x,
         width: sp.width * 2,
         height: sp.height * 2,
-        alt: l.item,
-        title: `${l.item} from ${l.from}`
+        alt: `${l.item} from ${friendOf(l.from)}`,
+        title: `${l.item} from ${friendOf(l.from)}`
       })
     )
   }
@@ -417,6 +263,37 @@ function renderPreferences(): void {
   $('quietBox').hidden = !s.quietEnabled
 }
 
+// ---------- updates ----------
+const UPDATE_HINT: Record<UpdateView['kind'], string> = {
+  installed: 'Looks on GitHub once a day, downloads by itself, installs when you quit.',
+  portable: 'Looks on GitHub once a day and tells you. The portable copy does not replace itself.',
+  off: 'Works in the packaged app. In a dev run it is saved but does nothing.'
+}
+const COPY_LINK = 'Copy download link'
+
+function renderUpdate(): void {
+  $('updateHint').textContent = UPDATE_HINT[update.kind]
+  $('update').hidden = !update.version
+  const own = update.kind === 'installed'
+  $('updateText').textContent = own
+    ? `${info.appName} ${update.version} is downloaded. It installs when you quit.`
+    : `${info.appName} ${update.version} is out. Download the new zip, quit Stray and unzip it over this folder. Your cat stays.`
+  $('updateNow').textContent = own ? 'Restart to update' : COPY_LINK
+}
+
+async function updateNow(): Promise<void> {
+  if (update.kind === 'installed') {
+    $('updateMsg').textContent =
+      (await api.restartToUpdate()) === 'busy' ? 'A visit is going on. Try again when it is over.' : ''
+    return
+  }
+  const ok = await navigator.clipboard.writeText(DOWNLOAD_LINK).then(
+    () => true,
+    () => false
+  )
+  $('updateMsg').textContent = ok ? 'Copied. Paste it in your browser.' : DOWNLOAD_LINK
+}
+
 // ---------- danger zone ----------
 type Pending = { what: 'cat' | 'all'; opener: HTMLElement } | null
 let pending: Pending = null
@@ -442,6 +319,8 @@ async function main(): Promise<void> {
   s = r.settings
   info = r.info
   relay = r.relay
+  update = r.update
+  renderUpdate()
   document.title = `${info.appName} settings`
   $('appName').textContent = info.appName
   $('aboutVer').textContent = info.version
@@ -452,12 +331,27 @@ async function main(): Promise<void> {
   if (!info.packaged)
     $('loginHint').textContent = 'Works in the installed app. In a dev run it is saved but not applied.'
 
-  customise = await mountCustomise($('customiseRoot'), { settings: () => s, save })
+  customise = await mountCustomise($('customiseRoot'), { settings: () => s, save, canName: () => relay.canName })
   const redraw = customise.art.onLoad
   customise.art.onLoad = () => {
     redraw()
     renderConnection()
   }
+  house = mountHouse({
+    art: customise.art,
+    api,
+    settings: () => s,
+    relay: () => relay,
+    took: (next) => {
+      s = next
+      render()
+    },
+    say,
+    nameYourself: () => {
+      showTab('cat')
+      $('person').focus()
+    }
+  })
   showTab('cat')
   render()
 
@@ -530,6 +424,18 @@ async function main(): Promise<void> {
     },
     'Copy invite link'
   )
+  askTwice(
+    $('newCode'),
+    'Change it?',
+    async () => {
+      $('codeMsg').textContent = CODE_CHANGED[await api.changeCode()]
+    },
+    (up) => {
+      $('codeMsg').textContent = up
+        ? 'Your old code and invite links stop working. Friends and blocks stay. Requests you have not answered are dropped.'
+        : ''
+    }
+  )
   copy(
     'keyCopy',
     () => key,
@@ -562,10 +468,13 @@ async function main(): Promise<void> {
     e.preventDefault()
     const input = $<HTMLInputElement>('keyInput')
     const k = normalizeRecoveryKey(input.value)
-    const ok = await restored(k ? api.restore(k) : Promise.resolve('bad'), $('keyFormMsg'))
+    const ok = await restored(
+      k ? api.restore(k) : Promise.resolve('bad'),
+      (text) => ($('keyFormMsg').textContent = text)
+    )
     if (ok) input.value = ''
   })
-  $('bringBack').addEventListener('click', () => void restored(api.bringBack(), $('friendMsg')))
+  $('bringBack').addEventListener('click', () => void restored(api.bringBack(), say))
   $('startNew').addEventListener('click', () => void api.startNew())
   $('addForm').addEventListener('submit', async (e) => {
     e.preventDefault()
@@ -619,6 +528,11 @@ async function main(): Promise<void> {
   api.onNotice((d) => say(String(d)))
 
   // about
+  $('updateNow').addEventListener('click', () => void updateNow())
+  api.onUpdate((d) => {
+    update = d
+    renderUpdate()
+  })
   $('openData').addEventListener('click', () => void api.openDataFolder())
   $('openLog').addEventListener('click', () => void api.openLogFile())
   $('replay').addEventListener('click', () => void api.replayIntro())

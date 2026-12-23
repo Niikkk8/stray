@@ -38,12 +38,14 @@ export interface Db {
 }
 
 /** `files`: the folder with the migrations. `upTo`: stop after this one, to test an older server. */
-export async function openDb(files: URL, upTo: 1 | 2 = 2): Promise<Db> {
+export async function openDb(files: URL, upTo: 1 | 2 | 3 | 4 = 4): Promise<Db> {
   const pg = new PGlite()
   await pg.exec(STUBS)
   const run = async (f: string): Promise<void> => void (await pg.exec(readFileSync(new URL(f, files), 'utf8')))
   await run('001_friends.sql')
-  if (upTo === 2) await run('002_chat_and_restore.sql')
+  if (upTo >= 2) await run('002_chat_and_restore.sql')
+  if (upTo >= 3) await run('003_change_code.sql')
+  if (upTo >= 4) await run('004_person_name.sql')
 
   const as: Db['as'] = async <T>(uid: string | null, sql: string, args: unknown[] = []) =>
     pg.transaction(async (tx) => {

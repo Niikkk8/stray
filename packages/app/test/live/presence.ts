@@ -53,7 +53,7 @@ export function cat(name: string): SupabaseTransport {
     log: (t) => console.log(`     [${name}] ${t}`)
   })
 }
-const me = (name: string) => ({ userId: '', code: '', name, appearance: DEFAULT_APPEARANCE })
+const me = (name: string, person = '') => ({ userId: '', code: '', name, person, appearance: DEFAULT_APPEARANCE })
 
 async function main(): Promise<void> {
   const a = cat('TestA')

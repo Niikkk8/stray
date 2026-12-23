@@ -18,12 +18,14 @@ npm test -w @stray/protocol     # tsc, then node --test
 
 ## The Supabase schema
 
-`supabase/migrations` is what the app runs against. Run the files in order, each as a whole, in the SQL editor. Both are idempotent and have a rollback at the end.
+`supabase/migrations` is what the app runs against. Run the files in order, each as a whole, in the SQL editor. All are idempotent and have a rollback at the end.
 
 - `001_friends.sql`: a `stray` schema with `pets`, `friendships` and `friend_request_log`, row level security, functions for friend requests, and the policies for private Realtime channels. Its header lists the dashboard settings it assumes.
 - `002_chat_and_restore.sql`: messages (`send_chat`, `chat_sync`, `ack_chat`, `set_chat`), the recovery key (`set_recovery_key`, `restore_cat`, `cat_state`) and `forget_me`. It adds tables and functions, and takes away the right to write to 001's tables directly. **Run it before you publish an app that needs it.** Its tables have no grant and no policy: only the functions touch them. An app on a project without it still works; messages and recovery keys show as unavailable.
+- `003_change_code.sql`: `change_friend_code`, and a lockout for wrong friend codes in `send_friend_request`. It also replaces `restore_cat` and `forget_me`, so run it again if 002 is ever run again. An app on a project without it still works; changing the code shows as unavailable.
+- `004_person_name.sql`: `set_person_name` and `friends_list`, which is `friends_overview` plus the name a person gave themselves. The old functions stay for older apps. It also replaces `forget_me`, so run it again if 002 or 003 is ever run again. An app on a project without it still works; friends see the cat's name only.
 
-`test/sql.test.ts` runs both on a local Postgres (PGlite) and checks the rules as different users. PGlite is not Supabase: Realtime's own behaviour is checked by hand with `npm run live -w @stray/app`.
+`test/sql.test.ts` and `test/code.test.ts` run them on a local Postgres (PGlite) and check the rules as different users. PGlite is not Supabase: Realtime's own behaviour is checked by hand with `npm run live -w @stray/app`.
 
 ## Who a message is from, on Supabase
 

@@ -20,6 +20,7 @@ import {
   type SignId,
   type VisitMessage
 } from '@stray/protocol'
+import type { CodeMoves } from './codes'
 import type { Clock, FriendsTransport, Me } from './transport'
 
 /**
@@ -53,6 +54,8 @@ interface SessionDeps {
   tell: (text: string) => void
   /** what to call a friend in those lines */
   nameOf: (code: string) => string
+  /** what the name tag of a friend's cat says; `cat` is the name it came with */
+  tagOf: (code: string, cat: string) => string
   /** a friend answered one of your signs */
   onReply: (fromCode: string, reply: ReplyId) => void
   /** friends can be answered in your own words (chat is on and the server knows it) */
@@ -105,6 +108,11 @@ export class FriendsSession {
   private received = new Map<string, { code: string; sign: SignId }>()
 
   constructor(private d: SessionDeps) {}
+
+  /** Whose place your cat is at right now, or on the way to or from. Null while it is here or still asking. */
+  get trip(): string | null {
+    return this.away && this.away.phase !== 'asking' ? this.away.code : null
+  }
 
   start(): void {
     this.unsub = this.d.transport.onMessage((from, event, payload) => this.onIncoming(from, event, payload))
@@ -264,7 +272,11 @@ export class FriendsSession {
           id: msg.visitId,
           sign: msg.sign,
           write: this.d.canWrite(),
-          look: { name: msg.name, coat: msg.appearance.coat, accessory: msg.appearance.accessory }
+          look: {
+            name: this.d.tagOf(fromCode, msg.name),
+            coat: msg.appearance.coat,
+            accessory: msg.appearance.accessory
+          }
         })
         return
       }
@@ -374,7 +386,7 @@ export class FriendsSession {
     const timer = this.d.clock.setTimeout(() => {
       // a guest overstays: the host ends it
       if (this.hosting?.visit.visitId === msg.visitId) {
-        this.send(fromCode, { type: 'visit_end', visitId: msg.visitId, by: 'host' })
+        this.send(this.hosting.code, { type: 'visit_end', visitId: msg.visitId, by: 'host' })
         this.hosting = null
         this.d.world({ type: 'guestEnd' })
       }
@@ -391,10 +403,19 @@ export class FriendsSession {
     this.send(fromCode, { type: 'visit_ok', visitId: msg.visitId })
     this.d.world({
       type: 'guestArrive',
-      look: { name: msg.name, coat: msg.appearance.coat, accessory: msg.appearance.accessory },
+      look: { name: this.d.tagOf(fromCode, msg.name), coat: msg.appearance.coat, accessory: msg.appearance.accessory },
       items
     })
     this.d.log(`${msg.name} (${fromCode}) is visiting, items on the floor: ${items.join(', ')}`)
+  }
+
+  /** Friends who changed their code: a visit that is on, and signs waiting for an answer, go on. */
+  moveCodes(moves: CodeMoves): void {
+    const to = (code: string): string => moves.get(code) ?? code
+    if (this.hosting) this.hosting.code = to(this.hosting.code)
+    if (this.away) this.away.code = to(this.away.code)
+    for (const [id, code] of this.sent) this.sent.set(id, to(code))
+    for (const r of this.received.values()) r.code = to(r.code)
   }
 
   /** The user blocked this friend: end their visit now, and give up a trip to them. */
@@ -489,8 +510,8 @@ export class FriendsSession {
         if (ev.item) this.d.onLoot(ev.item, a.code)
         this.d.notify(
           ev.item
-            ? `Your cat came home from ${a.code} with a ${ev.item}.`
-            : `Your cat came home from ${a.code} empty-pawed.`
+            ? `Your cat came home from ${this.d.nameOf(a.code)} with a ${ev.item}.`
+            : `Your cat came home from ${this.d.nameOf(a.code)} empty-pawed.`
         )
         this.clearAway()
         return

@@ -39,9 +39,11 @@ export class FakeSupabase {
   /** seconds a sign-in is valid */
   expiresIn = 3600
   signups = 0
+  /** how often each function was called */
+  calls = new Map<string, number>()
   url = ''
 
-  static async start(upTo: 1 | 2 = 2, port = 0): Promise<FakeSupabase> {
+  static async start(upTo: 1 | 2 | 3 | 4 = 4, port = 0): Promise<FakeSupabase> {
     const f = new FakeSupabase()
     f.db = await openDb(pathToFileURL(join(process.cwd(), '..', 'protocol', 'supabase', 'migrations') + '/'), upTo)
     f.http = createServer((req, res) => {
@@ -110,8 +112,9 @@ export class FakeSupabase {
       [fn]
     )
     if (known.rows.length === 0) return { status: 404, body: { code: 'PGRST202', message: `no function ${fn}` } }
-    if (fn === 'friends_overview')
-      return { status: 200, body: await this.db.as(uid, 'select * from stray.friends_overview()') }
+    this.calls.set(fn, (this.calls.get(fn) ?? 0) + 1)
+    if (fn === 'friends_overview' || fn === 'friends_list')
+      return { status: 200, body: await this.db.as(uid, `select * from stray.${fn}()`) }
     const answer = await this.db.rpc(uid, fn, body)
     const lost = this.loseAnswer.indexOf(fn)
     if (lost >= 0) {

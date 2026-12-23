@@ -2,6 +2,7 @@
 // The server checks friendship, length and limits; here are the rules of this computer.
 import { CHAT_KEEP_DAYS, cleanChatText, type SignId } from '@stray/protocol'
 import type { ChatLog } from './chatLog'
+import { SOMEBODY } from './names'
 import type { ChatIn, ChatPort } from './transport'
 
 interface ChatDeps {
@@ -15,6 +16,38 @@ interface ChatDeps {
   changed: () => void
   /** new messages, one friend at a time, already stored */
   arrived: (code: string, messages: ChatIn[]) => void
+}
+
+/** Whose conversation the Messages window shows. */
+export interface OpenChat {
+  code: string | null
+  /** the friend who was really on show; null when they had left before that */
+  id: string | null
+  /** what to call them, for when they are no longer in the list */
+  name: string
+  /** they left the friends list while their conversation was open */
+  gone: boolean
+}
+export const NO_CHAT: OpenChat = { code: null, id: null, name: '', gone: false }
+
+/**
+ * Keeps the open conversation in step with the friends list. If that friend is no longer in it, nobody takes
+ * their place: the next words typed would go to somebody else. The person picks. `sure` = the list is what the
+ * server says; while connecting it can be empty for a moment, and that is no reason to say somebody left.
+ */
+export function keepOpen(
+  open: OpenChat,
+  friends: readonly { id: string; code: string; label: string; unread: number }[],
+  sure: boolean
+): OpenChat {
+  if (open.gone) return open
+  if (open.code !== null) {
+    const f = friends.find((x) => x.code === open.code)
+    if (f) return { code: f.code, id: f.id, name: f.label, gone: false }
+    return sure ? { code: null, id: open.id, name: open.name || SOMEBODY, gone: true } : open
+  }
+  const f = friends.find((x) => x.unread > 0) ?? friends[0]
+  return f ? { code: f.code, id: f.id, name: f.label, gone: false } : open
 }
 
 export class Chat {
@@ -59,7 +92,7 @@ export class Chat {
     void (this.port?.sendChat(code, text, about) ?? Promise.resolve({ status: 'offline' as const }))
       .catch(() => ({ status: 'error' as const }))
       .then((r) => {
-        this.d.log.sent(code, e.key, r)
+        this.d.log.sent(e.key, r)
         this.d.changed()
       })
     return true

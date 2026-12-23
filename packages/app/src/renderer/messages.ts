@@ -1,4 +1,5 @@
 // Plain-language replies shared by the windows.
+import type { CodeChange } from '@stray/protocol'
 import type { ChatSendStatus } from '../friends/transport'
 import type { ReportReason } from '../settings/schema'
 import type { AddFriendReply, RestoreReply } from '../shared'
@@ -6,7 +7,7 @@ import type { AddFriendReply, RestoreReply } from '../shared'
 const FORMAT = 'That does not look like a code. It is two words and two digits, like otter-comet-42.'
 
 export function addFriendMessage(res: AddFriendReply, relay: boolean): string {
-  if (res.ok) return relay ? `Request sent to ${res.code}. They need to accept.` : `Added ${res.code}.`
+  if (res.ok) return relay ? 'Request sent. They need to accept.' : 'Added.'
   switch (res.reason) {
     case 'self':
       return 'That is your own code.'
@@ -26,6 +27,14 @@ export function addFriendMessage(res: AddFriendReply, relay: boolean): string {
     default:
       return FORMAT
   }
+}
+
+/** What happened when somebody asked for a new friend code. */
+export const CODE_CHANGED: Record<CodeChange, string> = {
+  ok: 'This is your new code. Your friends see it by themselves.',
+  limit: 'You can change it 3 times a day. Try again tomorrow.',
+  offline: 'No answer from the friends server. If your code is still the same in a minute, try again.',
+  unavailable: 'This friends server cannot change codes.'
 }
 
 export const REASON_LABEL: Record<ReportReason, string> = {

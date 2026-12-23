@@ -650,6 +650,7 @@ api.onInit((d) => {
         },
         visitor: world.visitor
           ? {
+              name: world.look?.name ?? null,
               phase: world.visitor.phase,
               x: Math.round(world.visitor.x),
               carrying: world.visitor.carrying?.item ?? null,

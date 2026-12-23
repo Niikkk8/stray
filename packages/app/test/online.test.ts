@@ -4,9 +4,11 @@ import { after, before, test } from 'node:test'
 import assert from 'node:assert/strict'
 import { DEFAULT_APPEARANCE, formatRecoveryKey } from '@stray/protocol'
 import { BlockSync } from '../src/friends/blocks'
+import { followCodes } from '../src/friends/codes'
 import { MOVED } from '../src/friends/moved'
 import { HEARD_MS, SupabaseTransport, type RestoredCat } from '../src/friends/supabase'
 import { realClock, type ChatIn, type Clock } from '../src/friends/transport'
+import { DEFAULTS, blockCode, moveCodes } from '../src/settings/schema'
 import { FakeSupabase } from './fakeSupabase'
 
 let server: FakeSupabase
@@ -79,7 +81,7 @@ function pc(name: string, from: Partial<Pick<Pc, 'disk' | 'key'>> = {}, url = se
   open.push(t)
   return out
 }
-const me = (name: string) => ({ userId: '', code: '', name, appearance: DEFAULT_APPEARANCE })
+const me = (name: string, person = '') => ({ userId: '', code: '', name, person, appearance: DEFAULT_APPEARANCE })
 
 async function until(what: string, ok: () => boolean, ms = 8000): Promise<void> {
   const end = Date.now() + ms
@@ -182,6 +184,145 @@ test('a block made while offline reaches the server once it is back', async () =
   assert.equal(rows.length, 0)
 })
 
+test('a new friend code: the old one is dead, friends keep us and learn it by themselves', async () => {
+  const { a, b } = await friends()
+  const old = a.t.code!
+  const id = b.t.friends[0]!.id
+  assert.equal(await a.t.changeCode(), 'ok')
+  assert.notEqual(a.t.code, old)
+  assert.deepEqual(a.t.status, { state: 'connected', code: a.t.code })
+  await until('B has the new code', () => b.t.isOnline(a.t.code!))
+  assert.deepEqual([b.t.friends.length, b.t.friends[0]!.id, b.t.isFriend(old)], [1, id, false])
+  b.t.sendVisit(a.t.code!, { type: 'shoo', visitId: 'x' })
+  await until('A hears B', () => a.got.length === 1)
+  const c = pc('C')
+  await c.t.connect(me('C'))
+  assert.equal(await c.t.requestFriend(old), 'not_found')
+  assert.equal(await c.t.requestFriend(a.t.code!), 'sent')
+  // a new name does not bring the old code back, not even at the same moment
+  const [, r] = await Promise.all([a.t.updateMe(me('Renamed')), a.t.changeCode()])
+  assert.equal(r, 'ok')
+  const now = a.t.code
+  await a.t.updateMe(me('A'))
+  assert.equal(a.t.code, now)
+  assert.equal(await a.t.changeCode(), 'ok')
+  assert.equal(await a.t.changeCode(), 'limit')
+})
+
+test('a new code whose answer got lost is found out by itself', async () => {
+  const a = pc('A')
+  await a.t.connect(me('A'))
+  const old = a.t.code
+  server.loseAnswer = ['change_friend_code']
+  assert.equal(await a.t.changeCode(), 'offline')
+  await until('the app has the code that counts', () => a.t.code !== old)
+  const b = pc('B')
+  await b.t.connect(me('B'))
+  assert.equal(await b.t.requestFriend(a.t.code!), 'sent')
+})
+
+test('a block made while offline finds a friend who changed their code meanwhile', async () => {
+  const { a, b } = await friends()
+  let s = moveCodes(DEFAULTS, new Map())
+  const sync = new BlockSync()
+  // the same steps as noteCodes and repeatBlocks in main.ts
+  b.t.onFriends((list) => {
+    const { known, moves } = followCodes(s.knownCodes, 's', list)
+    s = moveCodes({ ...s, knownCodes: known }, moves)
+    if (b.t.status.state === 'connected') void sync.run(b.t, s.blocked)
+  })
+  await b.t.refresh()
+  await b.t.disconnect()
+  s = blockCode(s, a.t.code!)
+  assert.equal(await a.t.changeCode(), 'ok')
+  await b.t.connect(me('B'))
+  await until('the server has the block', () => b.t.friends.some((f) => f.kind === 'blocked'))
+  assert.deepEqual(s.blocked, [a.t.code])
+  await until('A notices', () => a.t.friends.length === 0)
+})
+
+test('against a project without migration 003 everything else works and changing the code says so', async () => {
+  const older = await FakeSupabase.start(2)
+  try {
+    const a = pc('A', {}, older.url)
+    await a.t.connect(me('A'))
+    const code = a.t.code
+    assert.equal(await a.t.changeCode(), 'unavailable')
+    assert.equal(a.t.code, code)
+    assert.equal(a.t.status.state, 'connected')
+    await a.t.disconnect()
+  } finally {
+    await older.stop()
+  }
+})
+
+test("a person's name reaches friends, changes, goes, and comes back with the recovery key", async () => {
+  const { a, b } = await friends()
+  const seen = (): string | undefined => b.t.friends[0]?.person
+  assert.equal(seen(), '')
+  await a.t.updateMe(me('A', '‮Ann'))
+  await b.t.refresh()
+  assert.equal(seen(), 'Ann', 'cleaned before it is shown')
+  assert.equal(a.t.namesReady, true)
+  const laptop = pc('Laptop')
+  await laptop.t.connect(me('Fresh'))
+  assert.equal(await laptop.t.restore(formatRecoveryKey(a.t.recoveryKey()!)), 'ok')
+  assert.equal(laptop.restored[0]!.person, 'Ann')
+  await b.t.refresh()
+  assert.equal(seen(), 'Ann')
+  await laptop.t.updateMe(me('A'))
+  await b.t.refresh()
+  assert.equal(seen(), '')
+})
+
+test('a lost sign-in does not lose the name, and a name set here goes to a cat without one', async () => {
+  const a = pc('A')
+  await a.t.connect(me('A', 'Ann'))
+  await a.t.disconnect()
+  const again = pc('A', { key: a.key })
+  await again.t.connect(me('Default'))
+  assert.equal(again.restored[0]!.person, 'Ann')
+  await again.t.updateMe(me('A'))
+  await again.t.disconnect()
+  const third = pc('A', { key: again.key })
+  await third.t.connect(me('Default', 'Mine'))
+  assert.equal(third.restored[0]!.person, 'Mine')
+  const stored = await server.db.pg.query("select 1 from stray.people where person_name = 'Mine'")
+  assert.equal(stored.rows.length, 1)
+})
+
+test('against a project without migration 004 the friends list works, only without names', async () => {
+  const older = await FakeSupabase.start(3)
+  try {
+    const a = pc('A', {}, older.url)
+    const b = pc('B', {}, older.url)
+    await a.t.connect(me('A', 'Ann'))
+    await b.t.connect(me('B'))
+    await a.t.requestFriend(b.t.code!)
+    await b.t.refresh()
+    assert.equal(b.t.friends[0]!.kind, 'incoming')
+    assert.equal(b.t.friends[0]!.name, 'A')
+    assert.equal(b.t.friends[0]!.person, '')
+    assert.equal(a.t.namesReady, false)
+    assert.equal(a.t.status.state, 'connected')
+    assert.equal(older.calls.get('friends_list'), undefined, 'the stand-in counts only what exists')
+    await a.t.disconnect()
+    await b.t.disconnect()
+  } finally {
+    await older.stop()
+  }
+})
+
+test('names cost no extra reads: a look at the list is still one call', async () => {
+  const a = pc('A')
+  await a.t.connect(me('A', 'Ann'))
+  server.calls.clear()
+  for (let i = 0; i < 5; i++) await a.t.refresh()
+  assert.ok(server.calls.get('friends_list')! >= 5)
+  assert.equal(server.calls.get('friends_overview') ?? 0, 0)
+  assert.equal(server.calls.get('set_person_name') ?? 0, 0)
+})
+
 test('chat arrives at once, offline messages arrive later, and the server keeps neither', async () => {
   const { a, b } = await friends()
   const s = await a.t.sendChat(b.t.code!, 'in 20, on a call', 'lunch')
@@ -273,6 +414,8 @@ test('a cat without friends also notices that it moved, and a new name there doe
   await laptop.t.connect(me('Fresh'))
   assert.equal(await laptop.t.restore(key), 'ok')
   await a.t.updateMe(me('Renamed'))
+  // the notice from the server may have got there first and still be closing the connection
+  await until('A says so', () => a.t.status.state === 'failed')
   assert.deepEqual(a.t.status, { state: 'failed', reason: MOVED })
   assert.equal(await b.t.restore(laptop.t.recoveryKey()!), 'ok')
   await until('the laptop is told without doing anything', () => laptop.t.status.state === 'failed')

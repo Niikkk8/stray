@@ -170,6 +170,16 @@ export class RelayClient implements FriendsTransport {
   async upsertPet(name: string, appearance: Appearance, level: number): Promise<string> {
     return (await this.req('pet.upsert', { name, appearance, level })).code as string
   }
+  /** Your own name next to the cat's; '' deletes it, null only asks. Answers what is stored. */
+  async setPerson(name: string | null): Promise<string | null> {
+    const r = await this.req('pet.person', { name })
+    return typeof r.name === 'string' ? r.name : null
+  }
+  /** A new friend code; the old one stops working. Null = the limit for today is reached. */
+  async changeCode(): Promise<string | null> {
+    const r = await this.req('pet.newcode')
+    return r.status === 'ok' ? (r.code as string) : null
+  }
   async requestFriend(code: string): Promise<RequestStatus> {
     return (await this.req('friend.request', { code })).status as RequestStatus
   }
