@@ -30,6 +30,29 @@ async function until(what: string, ok: () => Promise<unknown> | unknown, ms = 30
   throw new Error(`${what}: ${JSON.stringify(got)}`)
 }
 
+/** runs in the page: controls that are shown but have something else under the pointer */
+const SETTLE =
+  'await Promise.race([Promise.all(document.getAnimations().filter((a) => a.effect.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))), new Promise((r) => setTimeout(r, 1500))])'
+const SWEEP = `(async () => {
+  ${SETTLE}
+  const out = []
+  const kept = [...document.querySelectorAll('*')].filter((e) => e.scrollHeight > e.clientHeight || e.scrollWidth > e.clientWidth).map((e) => [e, e.scrollTop, e.scrollLeft])
+  for (const el of document.querySelectorAll('button, input, select, textarea, a[href], summary')) {
+    if (el.disabled || el.closest('[hidden], [inert]') || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+    el.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+    const c = el.getBoundingClientRect()
+    if (c.width < 2 || c.height < 2) continue
+    const t = document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)
+    if (el.matches('button.home') && t && t.closest('.room')) continue
+    if (el.contains(t) || (t && t.closest('label')?.control === el)) continue
+    const say = (e) => e ? e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.className && typeof e.className === 'string' ? '.' + e.className.split(' ').join('.') : '') : 'nothing'
+    out.push(say(el) + ' "' + (el.textContent || el.ariaLabel || '').trim().slice(0, 30) + '" under ' + say(t))
+  }
+  for (const [e, top, left] of kept) { e.scrollTop = top; e.scrollLeft = left }
+  return out
+})()`
+const covered = new Set<string>()
+
 class App {
   private child: ChildProcess | null = null
   readonly dir: string
@@ -93,6 +116,7 @@ class App {
     return (r.result as { value: T }).value
   }
   async shot(page: string, name: string): Promise<void> {
+    await this.sweep()
     for (const look of ['dark', 'light']) {
       const r = await this.cdp(page, 'Page.captureScreenshot', { format: 'png' }, look)
       writeFileSync(join(SHOTS, `${name}-${look}.png`), Buffer.from(r.data as string, 'base64'))
@@ -101,8 +125,34 @@ class App {
   text(id: string, page = 'settings'): Promise<string> {
     return this.js(page, `document.getElementById(${JSON.stringify(id)}).textContent`)
   }
-  click(sel: string, page = 'settings'): Promise<void> {
-    return this.js(page, `document.querySelector(${JSON.stringify(sel)}).click()`)
+  /** a real mouse click: it fails like a person's would when something lies over the control */
+  async click(sel: string, page = 'settings'): Promise<void> {
+    const q = `document.querySelector(${JSON.stringify(sel)})`
+    const r = await this.js<{ x: number; y: number; top: string }>(
+      page,
+      `(async () => { ${SETTLE}; const b = ${q}; const tab = b.closest('#cat, #friends, #preferences, #about'); if (tab && document.body.dataset.tab !== tab.id) { document.getElementById('tab-' + tab.id).click(); ${SETTLE} } b.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' })
+        const c = b.getBoundingClientRect(); const x = c.x + c.width / 2; const y = c.y + c.height / 2
+        const t = document.elementFromPoint(x, y)
+        return { x, y, top: b.contains(t) || (t && t.closest('label')?.control === b) ? '' : t ? t.id || String(t.className) || t.tagName : 'outside the window' } })()`
+    )
+    if (r.top) throw new Error(`${this.name}: ${sel} on ${page} is covered by "${r.top}"`)
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await this.cdp(page, 'Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 })
+    await wait(120)
+    await this.sweep()
+  }
+  /** every control a person can see, on every open window: is it the thing under the pointer? */
+  async sweep(): Promise<void> {
+    for (const page of ['settings', 'chat', 'intro', 'invite']) {
+      let found: string[]
+      try {
+        found = await this.js<string[]>(page, SWEEP)
+      } catch (e) {
+        if (/no \w+ window/.test((e as Error).message)) continue
+        throw e
+      }
+      for (const x of found) covered.add(`${page}: ${x}`)
+    }
   }
   /** opens a friend's window and picks something in the room by its words; stays in the room if it is there */
   async pick(friend: string, ...words: string[]): Promise<void> {
@@ -115,10 +165,23 @@ class App {
         const open = w.ariaExpanded === 'true'
         if (open && ${find(words[0]!)}) return
         if (open) w.click()
-        w.click()
+        w.setAttribute('data-test', '1')
       })()`
     )
-    for (const word of words) await this.js('settings', `${find(word)}.click()`)
+    if (await this.js('settings', `!!document.querySelector('button.home[data-test]')`)) {
+      // another room may lie over this window: close it first, as a person would
+      for (let i = 0; i < 4 && (await this.js('settings', `!!document.querySelector('.room')`)); i++) {
+        await this.keys('Escape')
+        await wait(400)
+      }
+      await this.click('[data-test]')
+      await this.js('settings', `document.querySelector('[data-test]')?.removeAttribute('data-test')`)
+    }
+    for (const word of words) {
+      await this.js('settings', `(${find(word)}).setAttribute('data-test', '1')`)
+      await this.click('[data-test]')
+      await this.js('settings', `document.querySelector('[data-test]')?.removeAttribute('data-test')`)
+    }
   }
   /** real key presses, one after the other */
   async keys(...names: string[]): Promise<void> {
@@ -222,12 +285,19 @@ async function main(): Promise<void> {
     const codeB = await b.text('myCode')
 
     await a.type('addCode', codeB)
-    await a.js('settings', `document.getElementById('addForm').requestSubmit()`)
+    await a.click('#addForm button')
     await until('B sees the request', async () => (await b.row()).includes('Alma is at the door'))
+    await b.sweep()
     await b.click('#ask .primary')
     await until('A sees B online', async () => (await a.row()).includes('Bean, online'))
     await until('B sees A online', async () => (await b.row()).includes('Alma, online'))
 
+    for (const x of [a, b])
+      for (const tab of ['cat', 'preferences', 'about', 'friends']) {
+        await x.click(`#tab-${tab}`)
+        await wait(400)
+        await x.sweep()
+      }
     await names(a, b)
     await keyboard(a)
 
@@ -315,11 +385,12 @@ async function main(): Promise<void> {
     await c.settings()
     await until('C connects', async () => (await c.text('connTitle')) === 'Connected')
     await c.type('addCode', codeA)
-    await c.js('settings', `document.getElementById('addForm').requestSubmit()`)
+    await c.click('#addForm button')
     await until('the old code is dead', async () => (await c.text('addMsg')) === 'No cat has that code.')
     await c.type('addCode', codeB)
-    await c.js('settings', `document.getElementById('addForm').requestSubmit()`)
+    await c.click('#addForm button')
     await until('B sees the request', async () => (await b.row()).includes('Coco is at the door'))
+    await b.sweep()
     await b.click('#ask .primary')
     await until('C sees B', async () => (await c.row()).includes('Bean, online'))
     await b.pick('Coco', 'Message')
@@ -351,7 +422,7 @@ async function main(): Promise<void> {
     await a.settings()
     await until('A: a new cat without friends', async () => (await a.row()).includes('Nobody lives here yet'))
     await a.type('keyInput', key.toUpperCase().replace(/-/g, ' '))
-    await a.js('settings', `document.getElementById('keyForm').requestSubmit()`)
+    await a.click('#keyForm button')
     await until('A: friends are back', async () => (await a.row()).includes('Bean, online'))
     if ((await a.text('myCode')) !== newA) throw new Error('another friend code')
     await until('B sees A online', async () => (await b.row()).includes('Alma, online'))
@@ -364,7 +435,7 @@ async function main(): Promise<void> {
     await c.settings()
     await until('C connects', async () => (await c.text('connTitle')) === 'Connected')
     await c.type('keyInput', key)
-    await c.js('settings', `document.getElementById('keyForm').requestSubmit()`)
+    await c.click('#keyForm button')
     await until('C has the cat and the friend', async () => (await c.row()).includes('Bean, online'))
     await until(
       'A says where its cat is',
@@ -412,12 +483,15 @@ async function main(): Promise<void> {
     )
     await until('B has no friend left', async () => (await b.row()).includes('Nobody lives here yet'), 40_000)
     await until('A shows the intro', () => a.js('intro', 'true'))
+    await a.sweep()
     console.log('ALL OK')
   } catch (e) {
     console.log(`FAIL ${(e as Error).message}`)
     for (const x of apps) console.log(`--- log ${x.name}\n${x.log().split('\n').slice(-25).join('\n')}`)
     process.exitCode = 1
   } finally {
+    console.log(`--- covered controls: ${covered.size}`)
+    for (const x of covered) console.log(`COVERED ${x}`)
     for (const x of apps) await x.stop()
     await server.stop()
     execFileSync(process.execPath, ['scripts/build.mjs'], { stdio: 'inherit' })

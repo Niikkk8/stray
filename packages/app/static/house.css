@@ -517,6 +517,11 @@
   width: 330px;
   height: 92px;
   color: var(--name);
+  /* it lies over whoever is at the door: only its own button takes a click */
+  pointer-events: none;
+}
+#friendHint button {
+  pointer-events: auto;
 }
 #hintText {
   max-width: 100%;
