@@ -32,6 +32,8 @@ If you have 0.1.0, download this version once by hand and install it over the ol
 
 ### Fixed
 
+- Settings, Friends: "Let in" and "Decline" on a friend request can be clicked. The 0.2.0 download was replaced on 23 December to fix this: if you installed it before then, download it again and install it over the top.
+
 - A friend who was online could show as offline until they restarted Stray. After sleep or a dropped connection the app rejoined but did not announce itself again. The fault was in the friend's app, so both of you need this version.
 - Sending a cat or a sign no longer depends on the dot: if you ask for it, it goes out, and you are told when nobody answers.
 - Friends could stay unreachable after one failed connection attempt, or after the server closed a channel.
