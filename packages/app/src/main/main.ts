@@ -285,7 +285,6 @@ function tickQuiet(force = false): void {
   const s = settings()
   if (q && s.quietMode === 'sleep') {
     toWorld({ type: 'catSleep' })
-    catAsleep = true
   }
   if (changed)
     log.log(q ? `quiet hours start (the cat ${s.quietMode === 'sleep' ? 'sleeps' : 'hides'})` : 'quiet hours end')
@@ -399,12 +398,17 @@ function offerInvite(code: string): void {
     notify(`You are already friends with ${nameOf(code)}.`)
     return
   }
+  // a second click on a link must not look like nothing happened: bring up whatever is in the way
   if (inviteWin && !inviteWin.isDestroyed()) {
     log.log('invite ignored: a question is already open')
+    inviteWin.show()
+    inviteWin.focus()
     return
   }
   if (!s.introDone || (introWin && !introWin.isDestroyed())) {
     waitingInvite = code
+    introWin?.show()
+    introWin?.focus()
     return
   }
   inviteCode = code
@@ -583,7 +587,6 @@ function tickReminders(): void {
   const r = nextDue(settings().reminders, Date.now())
   if (!r) return
   showing = r.id
-  catAsleep = false
   toWorld({
     type: 'homeSign',
     sign: { id: r.id, title: r.text, sub: `${settings().catName} says`, buttons: REMINDER_BUTTONS, ms: null }
@@ -592,8 +595,9 @@ function tickReminders(): void {
 }
 
 function onReply(code: string, reply: ReplyId): void {
-  // the cat holds the answer up. A reminder on screen is not replaced, so then say it in a pop-up
-  if (showing) notify(`${nameOf(code)} says: ${REPLY_TEXT[reply]}`)
+  // the cat holds the answer up. When it cannot (a reminder is up, or it is out, hidden or paused), say it
+  // in a pop-up: an answer is not kept anywhere else
+  if (showing || session.trip || paused || hiddenNow()) notify(`${nameOf(code)} says: ${REPLY_TEXT[reply]}`)
   else
     toWorld({
       type: 'homeSign',
@@ -619,6 +623,9 @@ function applyHotkeys(): void {
   for (const [accel, fn] of keys) if (!globalShortcut.register(accel, fn)) log.log(`hotkey taken: ${accel}`)
 }
 
+/** Windows reads a single & in a menu label as "underline the next letter"; names may hold one. */
+const inMenu = (text: string): string => text.replaceAll('&', '&&')
+
 /** What you can ask your cat to do: the same list on the cat and in the tray. */
 function catActions(): MenuItemConstructorOptions[] {
   const friends = friendCodes()
@@ -627,32 +634,26 @@ function catActions(): MenuItemConstructorOptions[] {
     { label: 'Come here', click: comeHere },
     { label: 'Sit and stay', click: () => toWorld({ type: 'catSit' }) },
     { label: 'Pet', click: () => toWorld({ type: 'catPet' }) },
-    {
-      label: 'Sleep now',
-      click: () => {
-        catAsleep = true
-        toWorld({ type: 'catSleep' })
-      }
-    },
+    { label: 'Sleep now', click: () => toWorld({ type: 'catSleep' }) },
     { type: 'separator' },
     {
       label: 'Message',
       submenu: friends.length
-        ? friends.map((c) => ({ label: nameOf(c) + unreadMark(c), click: () => openChat(c) }))
+        ? friends.map((c) => ({ label: inMenu(nameOf(c)) + unreadMark(c), click: () => openChat(c) }))
         : none
     },
     {
       label: 'Send a sign to',
       submenu: friends.length
         ? friends.map((c) => ({
-            label: nameOf(c),
+            label: inMenu(nameOf(c)),
             submenu: SIGNS.map((sign) => ({ label: SIGN_TEXT[sign], click: () => sayTo(c, sign) }))
           }))
         : none
     },
     {
       label: 'Send your cat to visit',
-      submenu: friends.length ? friends.map((c) => ({ label: nameOf(c), click: () => void sendCat(c) })) : none
+      submenu: friends.length ? friends.map((c) => ({ label: inMenu(nameOf(c)), click: () => void sendCat(c) })) : none
     },
     {
       label: 'Remind me',
@@ -677,7 +678,7 @@ function buildTrayMenu(): void {
     ...(unread ? [{ label: `Messages (${unread} unread)`, click: () => openChat() }] : []),
     { type: 'separator' },
     // a status line, never a button
-    { label: d.label ?? `${s.catName} is ${stateText()}`, enabled: false },
+    { label: d.label ?? inMenu(`${s.catName} is ${stateText()}`), enabled: false },
     { type: 'separator' },
     {
       label: 'Show cat',
@@ -1422,7 +1423,10 @@ function registerIpc(): void {
       return { ok: false, message: '' }
     }
     // a link opened as the app starts has to wait for the connection
+    const asked = inviteWin
     for (let i = 0; i < 40 && relay && relay.status.state !== 'connected'; i++) await sleep(500)
+    // closed or cancelled while waiting: that is a no
+    if (!asked || asked.isDestroyed()) return { ok: false, message: '' }
     const res = await addFriendCode(code, CH.inviteAnswer)
     log.log(`invite answered yes: ${res.ok ? 'ok' : res.reason}`)
     return { ok: res.ok, message: addFriendMessage(res, relay !== null) }
@@ -1523,8 +1527,20 @@ function showCatMenu(): void {
     log.log('cat menu requested')
     return
   }
+  const win = overlay
+  // Windows closes a menu on Escape or a click elsewhere only when its window is in front. The cat's
+  // window never takes focus, so it may for as long as the menu is open.
+  win.setFocusable(true)
+  win.setSkipTaskbar(true)
+  win.focus()
   Menu.buildFromTemplate([...catActions(), { type: 'separator' }, { label: 'Settings', click: openSettings }]).popup({
-    window: overlay
+    window: win,
+    callback: () => {
+      if (win.isDestroyed()) return
+      // hands the keyboard back, unless an item has just opened one of our windows
+      if (win.isFocused()) win.blur()
+      win.setFocusable(false)
+    }
   })
 }
 

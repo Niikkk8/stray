@@ -15,6 +15,7 @@ import {
   type HomeSign
 } from './notes'
 import {
+  catAsleep,
   catDrag,
   catGoto,
   catLeave,
@@ -92,6 +93,8 @@ export interface WorldState {
   nextKey: number
   nextFx: number
   zzzMs: number
+  /** asleep or not, as last reported to main */
+  asleep: boolean
   lastExit: Dir
   t: number
   /** paw prints left during the current visit (capped) */
@@ -190,6 +193,7 @@ export function initialWorld(env: WorldEnv): WorldState {
     nextKey: 1,
     nextFx: 1,
     zzzMs: 0,
+    asleep: false,
     lastExit: 'right',
     t: 0,
     pawsThisVisit: 0,
@@ -516,8 +520,6 @@ export function stepWorld(
     if (w.homeSign && (w.cat.mode === 'sit' || w.cat.mode === 'rest')) w.cat = { ...w.cat, modeT: 0, boredMs: 0 }
   }
   for (const ev of cr.events) {
-    if (ev.type === 'slept') events.push({ type: 'catSleep', asleep: true })
-    if (ev.type === 'woke') events.push({ type: 'catSleep', asleep: false })
     if (ev.type === 'exited') {
       w.lastExit = ev.side
       events.push({ type: 'catAway' })
@@ -644,6 +646,12 @@ export function stepWorld(
     }
   }
   w.items = w.items.filter((i) => !(i.phase === 'poof' && i.t > 200))
+  // compared, not taken from the cat's own events: a command (come here, a visitor) wakes it without one
+  const asleep = catAsleep(w.cat)
+  if (asleep !== w.asleep) {
+    w.asleep = asleep
+    events.push({ type: 'catSleep', asleep })
+  }
   return { state: w, events }
 }
 

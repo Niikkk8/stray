@@ -556,7 +556,7 @@ window.addEventListener('mousedown', (e) => {
     grab = { x: e.clientX, dragging: false }
     cursor = { x: e.clientX, y: e.clientY }
     kick()
-  } else press(t, e.clientX, e.clientY)
+  } else if (e.button === 0) press(t, e.clientX, e.clientY)
 })
 window.addEventListener('contextmenu', (e) => {
   e.preventDefault()

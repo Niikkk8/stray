@@ -8,7 +8,7 @@ export const INVITE_SCHEME = 'stray'
 /** Longest argument looked at; a real link is 22 to 30 characters. */
 export const MAX_INVITE_LENGTH = 64
 /** Only the first few command line arguments are scanned. */
-const MAX_ARGS = 12
+const MAX_ARGS = 20
 
 // lower case, no encoding, no query, no fragment, no credentials; one optional trailing slash,
 // which some browsers add

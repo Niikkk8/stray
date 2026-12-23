@@ -5,6 +5,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { CAT, catPet, catSleepNow, initialCat, stepCat, type CatEnv, type CatInput } from '../src/behaviour/cat'
+import { NO_INPUT, applyCommand, initialWorld, stepWorld } from '../src/behaviour/world'
 import { describeConnection, failureText, statusDot } from '../src/friends/connection'
 import { INVITE_SCHEME, MAX_INVITE_LENGTH, inviteFromArgv, inviteLink, parseInviteUrl } from '../src/friends/invite'
 import { parseInviteAnswer, parseNothing, parseReset, parseSettingsPatch } from '../src/ipc/validate'
@@ -368,4 +369,18 @@ test('pet wakes and calms the cat; sleep now sends a free cat to sleep and leave
   assert.equal(catPet(away), away)
   const leaving = { ...initialCat(e), mode: 'leave' as const }
   assert.equal(catSleepNow(leaving), leaving)
+})
+
+test('main hears that the cat is awake again when a command wakes it, not only when it wakes by itself', () => {
+  const e = env()
+  let w = applyCommand(initialWorld(e), { type: 'catSleep' }, e)
+  const slept = stepWorld(w, NO_INPUT, e, 50)
+  assert.deepEqual(slept.events, [{ type: 'catSleep', asleep: true }])
+  w = applyCommand(slept.state, { type: 'catCome', x: 10 }, e)
+  assert.deepEqual(stepWorld(w, NO_INPUT, e, 50).events, [{ type: 'catSleep', asleep: false }])
+})
+
+test('an invite link is still found behind the switches Electron adds to a second start', () => {
+  const argv = ['Stray.exe', ...Array(11).fill('--some-switch'), `stray://add/${CODE}`]
+  assert.equal(inviteFromArgv(argv), CODE)
 })

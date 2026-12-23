@@ -35,6 +35,8 @@ async function main(): Promise<void> {
     if (answered) return
     answered = true
     yes.hidden = true
+    // the app may still be connecting, which can take a while
+    $('result').textContent = 'Adding...'
     const r = await api.answer(true)
     $('result').textContent = r.message
     $('note').hidden = true

@@ -32,6 +32,12 @@ If you have 0.1.0, download this version once by hand and install it over the ol
 
 ### Fixed
 
+- The right-click menu on your cat closes with Escape or a click elsewhere.
+- A right or middle click on a sign button no longer presses it.
+- A friend's reply is no longer lost while your cat is hidden, away or paused.
+- Auto visits carry on after "Sleep now" once the cat is woken.
+- Names with "&" show correctly in menus. Invite links and Cancel on the invite window work reliably.
+
 - Settings, Friends: "Let in" and "Decline" on a friend request can be clicked. The 0.2.0 download was replaced on 23 December to fix this: if you installed it before then, download it again and install it over the top.
 
 - A friend who was online could show as offline until they restarted Stray. After sleep or a dropped connection the app rejoined but did not announce itself again. The fault was in the friend's app, so both of you need this version.
