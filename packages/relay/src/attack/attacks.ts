@@ -53,6 +53,12 @@ async function activeVisit(guest: Cat, host: Cat, visitId: string): Promise<stri
 const sendTo = (from: Cat, to: Cat | string, event: string, payload: unknown): Promise<RawReply> =>
   from.c.call('send', { channel: `pet:${typeof to === 'string' ? to : to.uid}`, event, payload })
 
+/** chat.send as an attacker would: any value as text. Returns the status, or the error. */
+const chat = async (from: Cat, to: string, text: unknown): Promise<string> => {
+  const r = await from.c.call('chat.send', { to, text })
+  return r.ok ? String(r.status) : String(r.error)
+}
+
 const err = (r: RawReply) => (r.ok ? 'accepted' : String(r.error))
 
 async function withServer<T>(over: Partial<RelayConfig>, fn: (url: string, s: RunningRelay) => Promise<T>): Promise<T> {
@@ -656,6 +662,74 @@ export const ATTACKS: Attack[] = [
     }
   },
   {
+    attack: 'blocked, back with a new account and the old friend code after it was changed',
+    expected: 'not_found, and the new code shows up nowhere',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory'),
+        second = await cat(url, 'Mallory2')
+      await a.c.requestFriend(v.code)
+      const row = (await v.c.listFriends()).find((r) => r.uid === a.uid)!
+      await v.c.respondFriend(row.id, 'block')
+      await second.c.requestFriend(v.code) // an open request, to read the new code from
+      const now = await v.c.changeCode()
+      const third = await cat(url, 'Mallory3')
+      const old = await third.c.requestFriend(v.code)
+      const seen = JSON.stringify([await a.c.listFriends(), await second.c.listFriends()])
+      const known = await a.c.requestFriend(now!)
+      return {
+        actual: `old code ${old}, ${seen === '[[],[]]' ? 'lists empty' : 'LISTED'}, blocked account with the new code ${known}`,
+        pass: old === 'not_found' && seen === '[[],[]]' && known === 'not_found'
+      }
+    }
+  },
+  {
+    attack: 'block somebody to keep seeing their friend code after they change it',
+    expected: 'the list shows the old code',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory')
+      await befriend(a, v)
+      const row = (await a.c.listFriends()).find((r) => r.uid === v.uid)!
+      await a.c.respondFriend(row.id, 'block')
+      const now = await v.c.changeCode()
+      const shown = (await a.c.listFriends())[0]?.code
+      return { actual: shown === v.code ? 'old code' : 'NEW CODE', pass: shown === v.code && now !== v.code }
+    }
+  },
+  {
+    attack: "read a stranger's own name by sending them a request, or store a hostile one",
+    expected: 'no name in the list, bad_name four times',
+    run: async (url) => {
+      const v = await cat(url, 'Victim'),
+        a = await cat(url, 'Mallory')
+      await v.c.setPerson('Real Name')
+      await a.c.requestFriend(v.code)
+      const row = (await a.c.listFriends())[0]!
+      const out: string[] = []
+      for (const name of ['x'.repeat(25), 'a\nb', { toString: 1 }, ' '])
+        out.push(err(await a.c.call('pet.person', { name })))
+      return {
+        actual: `${row.person ?? 'no name'}, ${out.join(' ')}`,
+        pass: !('person' in row) && out.every((x) => x === 'bad_name')
+      }
+    }
+  },
+  {
+    attack: 'change your own code over and over, or try to choose it',
+    expected: 'bad_args, 3 changes, then limit',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory')
+      const chosen = err(await a.c.call('pet.newcode', { code: 'able-able-00' }))
+      const out: string[] = []
+      for (let i = 0; i < 5; i++) out.push(String((await a.c.call('pet.newcode')).status))
+      return {
+        actual: `${chosen}, ${out.join(' ')}`,
+        pass: chosen === 'bad_args' && out.join(' ') === 'ok ok ok limit limit'
+      }
+    }
+  },
+  {
     attack: 'more than 20 friend requests in a day (cap 3 here)',
     expected: 'limit on the 4th',
     server: { friendRequestsPerDay: 3, lookupsPerMin: 1000 },
@@ -672,6 +746,143 @@ export const ATTACKS: Attack[] = [
         actual: out.join(' '),
         pass: out.slice(0, 3).every((x) => x === 'sent') && out[3] === 'limit' && out[4] === 'limit'
       }
+    }
+  },
+  {
+    attack: 'chat to a stranger, to yourself and to a pending request',
+    expected: 'not_friend each time, nothing waits for the victim',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        v = await cat(url, 'Victim')
+      const out = [await chat(a, v.uid, 'hi'), await chat(a, a.uid, 'hi')]
+      await a.c.requestFriend(v.code)
+      out.push(await chat(a, v.uid, 'hi'))
+      const waits = (await v.c.syncChat()).messages.length
+      return { actual: `${out.join(' ')}, ${waits} waiting`, pass: out.every((x) => x === 'not_friend') && waits === 0 }
+    }
+  },
+  {
+    attack: 'chat after being blocked, with a message already waiting',
+    expected: 'not_friend, and the waiting one is gone',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        v = await cat(url, 'Victim')
+      await befriend(a, v)
+      const first = await chat(a, v.uid, 'hello')
+      await v.c.respondFriend((await v.c.listFriends())[0]!.id, 'block')
+      const after = await chat(a, v.uid, 'why')
+      const waits = (await v.c.syncChat()).messages.length
+      return {
+        actual: `${first}, then ${after}, ${waits} waiting`,
+        pass: first === 'sent' && after === 'not_friend' && waits === 0
+      }
+    }
+  },
+  {
+    attack: 'chat text that is too long, empty, multi-line, hidden or reversed',
+    expected: 'bad each time',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        f = await cat(url, 'Friend')
+      await befriend(a, f)
+      const texts = [
+        'x'.repeat(201),
+        '',
+        ' ',
+        'two\nlines',
+        'evil\u202Etxt.exe',
+        'zero\u200Bwidth',
+        'bell\u0007',
+        42,
+        null,
+        { a: 1 }
+      ]
+      const out: string[] = []
+      for (const t of texts) out.push(await chat(a, f.uid, t))
+      return { actual: out.join(' '), pass: out.every((x) => x === 'bad') }
+    }
+  },
+  {
+    attack: 'chat flood: 30 messages at once',
+    expected: '10 sent, the rest limit, still limited after the friend picked them up',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        f = await cat(url, 'Friend')
+      await befriend(a, f)
+      const out: string[] = []
+      for (let i = 0; i < 30; i++) {
+        out.push(await chat(a, f.uid, `spam ${i}`))
+        await sleep(55) // stay under the frame limit, which would hide this one
+      }
+      const got = (await f.c.syncChat()).messages
+      await f.c.ackChat(got.map((m) => m.id))
+      const after = await chat(a, f.uid, 'again')
+      const sent = out.filter((x) => x === 'sent').length
+      return {
+        actual: `${sent} sent, ${out.filter((x) => x === 'limit').length} limit, after pickup ${after}`,
+        pass: sent === 10 && out.length - sent === out.filter((x) => x === 'limit').length && after === 'limit'
+      }
+    }
+  },
+  {
+    attack: 'forge the sender or the sign of a chat message, or smuggle extra fields',
+    expected: 'bad_args, bad, and the reader sees the real sender',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        f = await cat(url, 'Friend')
+      await befriend(a, f)
+      const forged = err(await a.c.call('chat.send', { to: f.uid, text: 'hi', from: 'someone-else' }))
+      const sign = String((await a.c.call('chat.send', { to: f.uid, text: 'hi', about: 'nuke' })).status)
+      await chat(a, f.uid, 'plain')
+      const from = (await f.c.syncChat()).messages.map((m) => (m.from === a.uid ? 'Mallory' : 'forged'))
+      return {
+        actual: `${forged}, ${sign}, from ${from.join(' ')}`,
+        pass: forged === 'bad_args' && sign === 'bad' && from.length === 1 && from[0] === 'Mallory'
+      }
+    }
+  },
+  {
+    attack: "read or delete someone else's waiting messages",
+    expected: 'reads nothing, deletes nothing',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        x = await cat(url, 'X'),
+        y = await cat(url, 'Y')
+      await befriend(x, y)
+      await befriend(a, y)
+      await chat(x, y.uid, 'private')
+      const seen = (await a.c.syncChat()).messages.length
+      const ids = (await y.c.syncChat()).messages.map((m) => m.id)
+      await a.c.ackChat(ids)
+      await x.c.ackChat(ids)
+      const left = (await y.c.syncChat()).messages.length
+      return { actual: `read ${seen}, ${left} still waiting for the reader`, pass: seen === 0 && left === 1 }
+    }
+  },
+  {
+    attack: 'chat to someone who switched chat off',
+    expected: 'off, and nothing is kept',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        f = await cat(url, 'Friend')
+      await befriend(a, f)
+      await f.c.setChat(false)
+      const r = await chat(a, f.uid, 'hi')
+      await f.c.setChat(true)
+      const waits = (await f.c.syncChat()).messages.length
+      return { actual: `${r}, ${waits} waiting`, pass: r === 'off' && waits === 0 }
+    }
+  },
+  {
+    attack: 'send chat text as a visit message',
+    expected: 'unknown_event, extra_field',
+    run: async (url) => {
+      const a = await cat(url, 'Mallory'),
+        f = await cat(url, 'Friend')
+      await befriend(a, f)
+      const e1 = err(await sendTo(a, f, 'chat', { visitId: 'c1', text: 'hi' }))
+      const e2 = err(await sendTo(a, f, 'reply', { visitId: 'c1', reply: 'yes', text: 'hi' }))
+      return { actual: `${e1}, ${e2}`, pass: e1 === 'unknown_event' && e2 === 'extra_field' && f.inbox.length === 0 }
     }
   }
 ]

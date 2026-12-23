@@ -1,7 +1,7 @@
 {
   "name": "@stray/app",
   "productName": "Stray",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A small pixel cat that lives on your desktop and visits your friends.",
   "main": "dist/main.js",
   "license": "MIT",
@@ -13,6 +13,8 @@
     "pretest": "node scripts/sync-art.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node scripts/build.mjs --tests && node --test \"build-test/test/*.test.js\"",
+    "live": "node scripts/build.mjs --live && node build-live/presence.js",
+    "try-apps": "node scripts/build.mjs --live && node build-live/apps.js",
     "start": "npm run build && electron .",
     "capture": "npm run build && electron . --capture",
     "selftest": "npm run build && electron . --selftest",
@@ -46,6 +48,11 @@
       }
     ],
     "asar": true,
+    "publish": {
+      "provider": "github",
+      "owner": "Niikkk8",
+      "repo": "stray"
+    },
     "afterPack": "scripts/afterPack.cjs",
     "protocols": [
       {
@@ -67,6 +74,7 @@
       "oneClick": false,
       "perMachine": false,
       "allowElevation": false,
+      "packElevateHelper": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
@@ -88,9 +96,10 @@
     "typescript": "5.9.3"
   },
   "dependencies": {
-    "@stray/protocol": "0.1.0",
-    "@stray/relay": "0.1.0",
+    "@stray/protocol": "0.2.0",
+    "@stray/relay": "0.2.0",
     "@supabase/supabase-js": "2.120.1",
+    "electron-updater": "6.8.11",
     "ws": "8.23.4"
   }
 }

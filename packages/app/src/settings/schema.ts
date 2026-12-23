@@ -9,10 +9,12 @@ import {
   isOneOf,
   isValidCode,
   normalizeCode,
+  shownName,
   type AccessoryId,
   type CoatId,
   type ItemId
 } from '@stray/protocol'
+import { isFriendKey, type CodeMoves } from '../friends/codes'
 import { parseReminders, type Reminder } from './reminders'
 
 export const SIZES = { small: 96, medium: 144, large: 192 } as const
@@ -30,6 +32,7 @@ export type FriendAction = (typeof FRIEND_ACTIONS)[number]
 /** The settings the settings window may change. Everything else is owned by the main process. */
 export const PATCH_KEYS = [
   'catName',
+  'personName',
   'coat',
   'accessory',
   'size',
@@ -47,10 +50,16 @@ export const PATCH_KEYS = [
   'quietEnd',
   'quietMode',
   'reminders',
-  'hotkeys'
+  'hotkeys',
+  'chat',
+  'keySaved',
+  'autoUpdate'
 ] as const
 export const MAX_BLOCKED = 200
+const MAX_NICKNAMES = 200
 export const MAX_REPORTS = 200
+/** Friends whose code is remembered; far above the friend limit. */
+const MAX_KNOWN = 1000
 
 /**
  * Visits come from accepted friends only. This is a guarantee of the app, not a setting: there is
@@ -100,6 +109,8 @@ export interface Settings {
   /** the first-run intro has been shown (or skipped); existing installs count as done */
   introDone: boolean
   catName: string
+  /** your own name, for your friends; empty = not said */
+  personName: string
   coat: CoatId
   accessory: AccessoryId
   size: SizeId
@@ -132,13 +143,25 @@ export interface Settings {
   quietMode: QuietMode
   /** per-friend choices, keyed by friend code */
   friendPrefs: Record<string, FriendPrefs>
+  /** what you call your friends, keyed by friend code; never sent anywhere */
+  nicknames: Record<string, string>
   /** friend codes blocked on this computer */
   blocked: string[]
+  /** which code each friend had when we last looked, by friendship (friends/codes.ts); never sent to a page */
+  knownCodes: Record<string, string>
   /** local record of reports, newest last */
   reports: Report[]
   reminders: Reminder[]
   /** steer the cat with Ctrl+Alt+arrows */
   hotkeys: boolean
+  /** friends may write to you and you to them */
+  chat: boolean
+  /** the recovery key was copied or saved, so Settings stops asking */
+  keySaved: boolean
+  /** look for new versions and install them on quit */
+  autoUpdate: boolean
+  /** the version the "is ready" pop-up was about, so it comes once */
+  updateTold: string
 }
 
 const DEFAULT_RELAY = '127.0.0.1:8787'
@@ -161,6 +184,7 @@ export const DEFAULTS: Settings = {
   version: 1,
   introDone: false,
   catName: 'Biscuit',
+  personName: '',
   coat: 'ginger',
   accessory: 'none',
   size: 'medium',
@@ -184,21 +208,23 @@ export const DEFAULTS: Settings = {
   quietEnd: 8 * 60,
   quietMode: 'sleep',
   friendPrefs: {},
+  nicknames: {},
   blocked: [],
+  knownCodes: {},
   reports: [],
   reminders: [],
-  hotkeys: false
+  hotkeys: false,
+  chat: true,
+  keySaved: false,
+  autoUpdate: true,
+  updateTold: ''
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 function cleanName(v: unknown): string | null {
   if (typeof v !== 'string') return null
-  const t = v
-    // eslint-disable-next-line no-control-regex -- stripping control characters is the point
-    .replace(/[\u0000-\u001f\u007f]/g, '')
-    .trim()
-    .slice(0, NAME_MAX)
+  const t = [...shownName(v.replace(/[\t\r\n]/g, ''))].slice(0, NAME_MAX).join('').trim()
   return t.length >= 1 ? t : null
 }
 
@@ -259,12 +285,24 @@ export function validateSettings(raw: unknown): Settings {
       friendPrefs[code] = { allowVisits: bool((v as Record<string, unknown>).allowVisits, true) }
     }
   }
+  const nicknames: Record<string, string> = {}
+  if (typeof o.nicknames === 'object' && o.nicknames !== null && !Array.isArray(o.nicknames)) {
+    for (const [code, v] of Object.entries(o.nicknames as Record<string, unknown>).slice(-MAX_NICKNAMES)) {
+      const name = isValidCode(code) ? cleanName(v) : null
+      if (name) nicknames[code] = name
+    }
+  }
   const blocked = Array.isArray(o.blocked)
     ? [...new Set((o.blocked as unknown[]).filter((c): c is string => typeof c === 'string' && isValidCode(c)))].slice(
         0,
         MAX_BLOCKED
       )
     : []
+  const knownCodes: Record<string, string> = {}
+  if (typeof o.knownCodes === 'object' && o.knownCodes !== null && !Array.isArray(o.knownCodes)) {
+    for (const [key, code] of Object.entries(o.knownCodes as Record<string, unknown>).slice(-MAX_KNOWN))
+      if (isFriendKey(key) && typeof code === 'string' && isValidCode(code)) knownCodes[key] = code
+  }
   const reports: Report[] = []
   if (Array.isArray(o.reports)) {
     for (const r of o.reports) {
@@ -294,6 +332,7 @@ export function validateSettings(raw: unknown): Settings {
     version: 1,
     introDone: bool(o.introDone, d.introDone),
     catName: cleanName(o.catName) ?? d.catName,
+    personName: cleanName(o.personName) ?? '',
     coat: isOneOf(COATS, o.coat) ? o.coat : d.coat,
     accessory: isOneOf(ACCESSORIES, o.accessory) ? o.accessory : d.accessory,
     size: typeof o.size === 'string' && o.size in SIZES ? (o.size as SizeId) : d.size,
@@ -318,10 +357,16 @@ export function validateSettings(raw: unknown): Settings {
     quietEnd: parseMinute(o.quietEnd) ?? d.quietEnd,
     quietMode: isOneOf(QUIET_MODES, o.quietMode) ? o.quietMode : d.quietMode,
     friendPrefs,
+    nicknames,
     blocked,
+    knownCodes,
     reports: reports.slice(-MAX_REPORTS),
     reminders: parseReminders(o.reminders),
-    hotkeys: bool(o.hotkeys, d.hotkeys)
+    hotkeys: bool(o.hotkeys, d.hotkeys),
+    chat: bool(o.chat, d.chat),
+    keySaved: bool(o.keySaved, d.keySaved),
+    autoUpdate: bool(o.autoUpdate, d.autoUpdate),
+    updateTold: typeof o.updateTold === 'string' && /^[\w.+-]{1,40}$/.test(o.updateTold) ? o.updateTold : ''
   }
 }
 
@@ -366,6 +411,13 @@ export function setAllowVisits(s: Settings, code: string, allow: boolean): Setti
   return validateSettings({ ...s, friendPrefs: { ...s.friendPrefs, [code]: { allowVisits: allow } } })
 }
 
+/** Your own name for a friend; an empty one takes it away again. */
+export function setNickname(s: Settings, code: string, name: string): Settings {
+  if (!isValidCode(code)) return s
+  const { [code]: _, ...rest } = s.nicknames
+  return validateSettings({ ...s, nicknames: { ...rest, [code]: name } })
+}
+
 export function blockCode(s: Settings, code: string): Settings {
   if (!isValidCode(code) || s.blocked.includes(code)) return s
   return validateSettings({ ...s, blocked: [...s.blocked, code], friends: s.friends.filter((f) => f.code !== code) })
@@ -382,9 +434,24 @@ export function reportCode(s: Settings, code: string, reason: ReportReason, now:
   return validateSettings({ ...blocked, reports: [...blocked.reports, { code, reason, at: now }] })
 }
 
-/** The settings as the pages may see them: the relay token never leaves the main process. */
+/** Friends who changed their code: what is kept here about them goes along. */
+export function moveCodes(s: Settings, moves: CodeMoves): Settings {
+  if (moves.size === 0) return s
+  const to = (code: string): string => moves.get(code) ?? code
+  return validateSettings({
+    ...s,
+    friends: s.friends.map((f) => ({ ...f, code: to(f.code) })),
+    loot: s.loot.map((l) => ({ ...l, from: to(l.from) })),
+    friendPrefs: Object.fromEntries(Object.entries(s.friendPrefs).map(([c, p]) => [to(c), p])),
+    nicknames: Object.fromEntries(Object.entries(s.nicknames).map(([c, n]) => [to(c), n])),
+    blocked: s.blocked.map(to),
+    reports: s.reports.map((r) => ({ ...r, code: to(r.code) }))
+  })
+}
+
+/** The settings as the pages may see them: the relay token and the ids of friends never leave the main process. */
 export function redactSettings(s: Settings): Settings {
-  return { ...s, relayIdentity: null }
+  return { ...s, relayIdentity: null, knownCodes: {}, nicknames: {} }
 }
 
 /** Back to a fresh cat: look, name and size only. Friends, loot and choices stay. */

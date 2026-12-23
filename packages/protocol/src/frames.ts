@@ -11,6 +11,8 @@ export interface FriendRow {
   kind: FriendKind
   uid: string
   name: string
+  /** the person's name, if they set one and it is for you (friends, and whoever asks you) */
+  person?: string
   appearance: Appearance
   level: number
   code: string
@@ -43,3 +45,5 @@ export type Reply =
 export type Push =
   | { push: 'msg'; channel: string; from: string; event: EventName; payload: Record<string, unknown> }
   | { push: 'friends' }
+  /** a chat message waits: fetch it with chat.sync */
+  | { push: 'chat' }

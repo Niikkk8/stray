@@ -1,6 +1,6 @@
 {
   "name": "@stray/protocol",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "What Stray apps and the relay may say to each other: id lists, message validation, wire frames, friend codes, host rules and a draft Supabase schema.",
   "private": true,
   "license": "MIT",
@@ -19,6 +19,7 @@
     "test": "tsc && node --test \"dist/test/*.test.js\""
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@types/node": "22.20.8",
     "typescript": "5.9.3"
   }

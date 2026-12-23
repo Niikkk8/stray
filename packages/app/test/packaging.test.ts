@@ -16,6 +16,7 @@ const pkg = JSON.parse(readFileSync(join(APP, 'package.json'), 'utf8')) as {
     protocols: { schemes: string[] }[]
     win: { target: string[]; artifactName: string; icon: string }
     nsis: Record<string, unknown>
+    publish: Record<string, string>
   }
 }
 
@@ -53,4 +54,10 @@ test('the uninstaller script offers to delete the data and keeps it on update an
   assert.match(nsh, /customUnInstall/)
   assert.match(nsh, /isUpdated/)
   assert.match(nsh, /\/SD IDNO/)
+  assert.match(nsh, /MB_DEFBUTTON2/, 'Enter keeps the friends')
+})
+
+test('updates come from the GitHub releases of this repository, and never ask for administrator rights', () => {
+  assert.deepEqual(pkg.build.publish, { provider: 'github', owner: 'Niikkk8', repo: 'stray' })
+  assert.equal(pkg.build.nsis.packElevateHelper, false)
 })

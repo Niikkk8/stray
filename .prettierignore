@@ -1,6 +1,7 @@
 package-lock.json
 **/dist/
 **/build-test/
+**/build-live/
 **/release/
 **/captures/
 **/assets/

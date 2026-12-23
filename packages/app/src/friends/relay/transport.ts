@@ -10,8 +10,9 @@
 // through unchanged (no mapping at this boundary).
 
 import { RelayClient, RelayError, type Identity } from '@stray/relay/client'
-import type { Appearance, FriendRow, VisitMessage } from '@stray/protocol'
-import type { Clock, FriendsTransport, IncomingHandler, Me } from '../transport'
+import { SIGNS, isChatText, isOneOf, shownName } from '@stray/protocol'
+import type { Appearance, CodeChange, FriendRow, SignId, VisitMessage } from '@stray/protocol'
+import type { ChatIn, ChatPort, ChatSent, Clock, FriendsTransport, IncomingHandler, Me } from '../transport'
 
 export type RelayStatus =
   | { state: 'idle' }
@@ -25,7 +26,10 @@ export interface RelayFriend {
   kind: FriendRow['kind']
   uid: string
   code: string
+  /** the cat's name, safe to show; can be empty */
   name: string
+  /** the person's own name, safe to show; empty = not said */
+  person: string
   online: boolean
   appearance: Appearance
 }
@@ -60,17 +64,26 @@ function describe(e: unknown): string {
   return e instanceof Error ? e.message.slice(0, 80) : 'error'
 }
 
-export class RelayTransport implements FriendsTransport {
+export class RelayTransport implements FriendsTransport, ChatPort {
   readonly kind = 'relay' as const
+  readonly presenceIsExact = true
   status: RelayStatus = { state: 'idle' }
   friends: RelayFriend[] = []
+  /** `friends` is what the server says; until the first list arrived it is only empty */
+  listed = false
   code: string | null = null
+  /** false for a relay from before chat */
+  chatReady = false
+  /** false for a relay from before people had names */
+  namesReady = false
   private client: RelayClient | null = null
   private identity: Identity | null
   private me: Me | null = null
   private handlers: IncomingHandler[] = []
   private statusCbs: ((s: RelayStatus) => void)[] = []
   private friendCbs: ((f: RelayFriend[]) => void)[] = []
+  private chatCbs: ((m: ChatIn[], waiting: ReadonlySet<number>) => void)[] = []
+  private syncing: Promise<void> = Promise.resolve()
   private stopped = true
   private wakeTimer: unknown = null
   private wake: (() => void) | null = null
@@ -135,10 +148,47 @@ export class RelayTransport implements FriendsTransport {
     if (this.client?.isOpen) {
       try {
         this.code = await this.client.upsertPet(me.name.slice(0, 24), me.appearance, 1)
+        await this.tellName(this.client)
       } catch (e) {
         this.o.log(`relay: pet.upsert ${describe(e)}`)
       }
     }
+  }
+
+  /** Your own name, for friends. A relay from before that does not know the word, and everything else goes on. */
+  private async tellName(c: RelayClient): Promise<void> {
+    try {
+      await c.setPerson(this.me!.person)
+      this.namesReady = true
+    } catch (e) {
+      if (e instanceof RelayError && e.code === 'unknown_op') this.namesReady = false
+      else this.o.log(`relay: pet.person ${describe(e)}`)
+    }
+  }
+
+  /** A new friend code for this cat; the old one stops working. */
+  async changeCode(): Promise<CodeChange> {
+    const c = this.client
+    if (!c?.isOpen || this.status.state !== 'connected') return 'offline'
+    try {
+      const code = await c.changeCode()
+      if (code === null) return 'limit'
+      this.took(code)
+      await this.refresh()
+      return 'ok'
+    } catch (e) {
+      this.o.log(`relay: pet.newcode ${describe(e)}`)
+      if (e instanceof RelayError && e.code === 'unknown_op') return 'unavailable'
+      // it may have happened all the same: this asks which code counts
+      await this.updateMe(this.me!)
+      if (this.code) this.took(this.code)
+      return 'offline'
+    }
+  }
+  private took(code: string): void {
+    this.code = code
+    this.o.onCode?.(code)
+    if (this.status.state === 'connected') this.setStatus({ state: 'connected', code })
   }
 
   private sleep(ms: number): Promise<void> {
@@ -171,13 +221,20 @@ export class RelayTransport implements FriendsTransport {
         const closed = new Promise<number | null>((resolve) => c.onClose(() => resolve(c.lastCloseCode)))
         c.onMessage((fromUid, msg) => void this.onVisitMessage(fromUid, msg))
         c.onFriendsChanged(() => void this.refresh())
+        c.onChat(() => void this.syncChat())
         this.client = c
         const me = this.me!
         this.code = await c.upsertPet(me.name.slice(0, 24), me.appearance, 1)
         this.o.onCode?.(this.code)
+        await this.tellName(c)
         await this.refresh()
         this.attempt = 0
+        this.chatReady = await c.syncChat().then(
+          () => true,
+          () => false
+        )
         this.setStatus({ state: 'connected', code: this.code })
+        void this.syncChat()
         const code = await closed
         this.client = null
         this.friends = this.friends.map((f) => ({ ...f, online: false }))
@@ -210,12 +267,14 @@ export class RelayTransport implements FriendsTransport {
     if (!c?.isOpen) return
     try {
       const rows = await c.listFriends()
+      this.listed = true
       this.friends = rows.map((r) => ({
         id: r.id,
         kind: r.kind,
         uid: r.uid,
         code: r.code,
-        name: r.name,
+        name: shownName(r.name),
+        person: shownName(r.person),
         online: r.online,
         appearance: r.appearance
       }))
@@ -248,6 +307,56 @@ export class RelayTransport implements FriendsTransport {
     } catch (e) {
       return describe(e)
     }
+  }
+
+  async sendChat(code: string, text: string, about: SignId | null): Promise<ChatSent> {
+    const f = this.friends.find((x) => x.code === code && x.kind === 'friend')
+    if (!f) return { status: 'not_friend' }
+    if (!this.client?.isOpen) return { status: 'offline' }
+    if (!this.chatReady) return { status: 'unavailable' }
+    try {
+      return await this.client.sendChat(f.uid, text, about)
+    } catch (e) {
+      this.o.log(`relay: chat ${describe(e)}`)
+      return { status: 'error' }
+    }
+  }
+
+  async setChat(on: boolean): Promise<void> {
+    if (!this.chatReady || !this.client?.isOpen) return
+    await this.client.setChat(on).catch((e: unknown) => this.o.log(`relay: chat ${describe(e)}`))
+  }
+
+  onChat(fn: (m: ChatIn[], waiting: ReadonlySet<number>) => void): () => void {
+    this.chatCbs.push(fn)
+    return () => {
+      this.chatCbs = this.chatCbs.filter((h) => h !== fn)
+    }
+  }
+
+  /** One look after another: the messages are deleted on the relay once they are stored here. */
+  private syncChat(): Promise<void> {
+    this.syncing = this.syncing
+      .then(async () => {
+        const c = this.client
+        if (!this.chatReady || !c?.isOpen || this.chatCbs.length === 0) return
+        const box = await c.syncChat()
+        const friend = (uid: string) => this.friends.find((x) => x.uid === uid && x.kind === 'friend')
+        const mine = box.messages.filter((m) => friend(m.from))
+        const messages = mine
+          .filter((m) => isChatText(m.text))
+          .map((m) => ({
+            id: m.id,
+            code: friend(m.from)!.code,
+            text: m.text,
+            about: isOneOf(SIGNS, m.about) ? m.about : null,
+            at: m.at
+          }))
+        for (const cb of this.chatCbs) cb(messages, new Set(box.waiting))
+        if (mine.length) await c.ackChat(mine.map((m) => m.id))
+      })
+      .catch((e: unknown) => this.o.log(`relay: chat ${describe(e)}`))
+    return this.syncing
   }
 
   isOnline(code: string): boolean {

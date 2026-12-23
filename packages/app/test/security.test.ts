@@ -7,6 +7,7 @@ import {
   CSP_HEADER,
   CSP_META,
   PAGE_URL,
+  chatWindowOptions,
   introWindowOptions,
   inviteWindowOptions,
   isPageUrl,
@@ -59,7 +60,7 @@ test('devtools are off in a packaged build and on in a dev run', () => {
   assert.equal(secureWebPreferences('/p', true).devTools, false)
   assert.equal(secureWebPreferences('/p', false).devTools, true)
   assert.equal(overlayWindowOptions(BOUNDS, ctx(true)).webPreferences!.devTools, false)
-  for (const f of [settingsWindowOptions, introWindowOptions, inviteWindowOptions])
+  for (const f of [settingsWindowOptions, introWindowOptions, inviteWindowOptions, chatWindowOptions])
     assert.equal(f({ ...ctx(true), icon: undefined }).webPreferences!.devTools, false)
 })
 
@@ -75,13 +76,19 @@ test('the overlay window keeps its click-through, no-taskbar, always-on-top opti
   assert.deepEqual({ x: o.x, y: o.y, width: o.width, height: o.height }, BOUNDS)
 })
 
-test('main.ts builds windows only through the option functions and loads only the two own pages', () => {
+test('main.ts builds windows only through the option functions and loads only its own pages', () => {
   const main = read('src', 'main', 'main.ts')
   const news = main.match(/new BrowserWindow\(([^)]*)\)/g) ?? []
-  assert.equal(news.length, 4)
-  for (const n of news) assert.match(n, /(overlay|settings|intro|invite)WindowOptions\(/)
+  assert.equal(news.length, 5)
+  for (const n of news) assert.match(n, /(overlay|settings|intro|invite|chat)WindowOptions\(/)
   const loads = [...main.matchAll(/loadURL\(([^)]*)\)/g)].map((m) => m[1])
-  assert.deepEqual(loads.sort(), ['PAGE_URL.intro', 'PAGE_URL.invite', 'PAGE_URL.overlay', 'PAGE_URL.settings'])
+  assert.deepEqual(loads.sort(), [
+    'PAGE_URL.chat',
+    'PAGE_URL.intro',
+    'PAGE_URL.invite',
+    'PAGE_URL.overlay',
+    'PAGE_URL.settings'
+  ])
   assert.ok(main.includes('app.enableSandbox()'))
   assert.ok(main.includes('hardenSession('))
   assert.ok(main.includes('installGlobalGuards('))
@@ -121,15 +128,21 @@ test('no source file loosens a security default or uses an unsafe API', () => {
     for (const [re, what] of banned) assert.ok(!re.test(text), `${f}: ${what}`)
   }
   // no preload hands the raw ipcRenderer to the page
-  for (const f of ['preloadOverlay.ts', 'preloadSettings.ts', 'preloadIntro.ts', 'preloadInvite.ts']) {
+  for (const f of [
+    'preloadOverlay.ts',
+    'preloadSettings.ts',
+    'preloadIntro.ts',
+    'preloadInvite.ts',
+    'preloadChat.ts'
+  ]) {
     const t = read('src', f)
     assert.ok(!/exposeInMainWorld\([^)]*ipcRenderer/.test(t))
     assert.equal((t.match(/exposeInMainWorld/g) ?? []).length, 1)
   }
 })
 
-test('both pages carry the strict CSP, with no inline script, handler, style or remote URL', () => {
-  for (const page of ['overlay.html', 'settings.html', 'intro.html', 'invite.html']) {
+test('every page carries the strict CSP, with no inline script, handler, style or remote URL', () => {
+  for (const page of ['overlay.html', 'settings.html', 'intro.html', 'invite.html', 'chat.html']) {
     const html = read('static', page)
     const m = /<meta\s+http-equiv="Content-Security-Policy"\s+content="([^"]*)"\s*\/?>/.exec(html)
     assert.ok(m, `${page} has no CSP meta`)
@@ -189,12 +202,26 @@ test('only the exact own page counts as a trusted sender', () => {
 })
 
 test('each page is trusted only for its own channels: no page counts as another', () => {
-  const pages = ['overlay', 'settings', 'intro', 'invite'] as const
+  const pages = ['overlay', 'settings', 'intro', 'invite', 'chat'] as const
   for (const a of pages) for (const b of pages) assert.equal(isPageUrl(PAGE_URL[a], b), a === b, `${a} as ${b}`)
   // the channels each page may call are registered under that page only
   const main = read('src', 'main', 'main.ts')
   const owner = (ch: string) => new RegExp(`(?:onPage|handlePage)\\('(\\w+)', CH\\.${ch}\\b`).exec(main)?.[1]
-  for (const ch of ['introGet', 'introSet', 'introAddFriend', 'introDone']) assert.equal(owner(ch), 'intro', ch)
+  for (const ch of ['introGet', 'introSet', 'introAddFriend', 'introRestore', 'introDone'])
+    assert.equal(owner(ch), 'intro', ch)
+  for (const ch of [
+    'chatGet',
+    'chatOpen',
+    'chatSend',
+    'chatRetry',
+    'chatClear',
+    'chatBlock',
+    'chatReport',
+    'chatTurnOn'
+  ])
+    assert.equal(owner(ch), 'chat', ch)
+  // only the settings window may see the recovery key
+  for (const ch of ['keyGet', 'keySave', 'keyNew', 'keyRestore', 'catStartNew']) assert.equal(owner(ch), 'settings', ch)
   for (const ch of ['inviteGet', 'inviteAnswer']) assert.equal(owner(ch), 'invite', ch)
   for (const ch of ['settingsReset', 'settingsOpenData', 'settingsOpenLog', 'settingsReplayIntro'])
     assert.equal(owner(ch), 'settings', ch)
@@ -280,9 +307,9 @@ test('every IPC handler checks its sender and no channel is registered without o
     !/ipcMain\.(on|handle)\(/.test(main.replace(/function (onPage|handlePage)[\s\S]*?\r?\n}\r?\n/g, '')),
     'a handler bypasses onPage/handlePage'
   )
-  const registered = [...main.matchAll(/(?:onPage|handlePage)\('(overlay|settings|intro|invite)', CH\.(\w+)/g)].map(
-    (m) => m[2]
-  )
+  const registered = [
+    ...main.matchAll(/(?:onPage|handlePage)\('(overlay|settings|intro|invite|chat)', CH\.(\w+)/g)
+  ].map((m) => m[2])
   const channels = Object.keys(
     JSON.parse(
       JSON.stringify(
@@ -300,9 +327,24 @@ test('every IPC handler checks its sender and no channel is registered without o
     'overlayDev',
     'settingsChanged',
     'settingsNotice',
-    'settingsRelay'
+    'chatChanged',
+    'settingsRelay',
+    'settingsUpdate'
   ])
   for (const c of channels)
     if (!outbound.has(c)) assert.ok(registered.includes(c), `channel ${c} has no checked handler`)
   assert.ok(existsSync(join(APP, 'dist')) || true)
+})
+
+test('what a friend wrote is only ever set as text: the messages page builds no markup and no link from it', () => {
+  const page = read('src', 'renderer', 'chat.ts')
+  assert.ok(!/innerHTML|insertAdjacentHTML|outerHTML|document\.write|DOMParser|createContextualFragment/.test(page))
+  assert.ok(!/createElement\('a'\)|\.href\s*=/.test(page))
+  assert.ok(!/<a\s/.test(read('static', 'chat.html')))
+})
+
+test('no message text and no recovery key is written to the log', () => {
+  for (const f of ['main/main.ts', 'main/secrets.ts', 'main/secretFile.ts', 'friends/chat.ts', 'friends/supabase.ts'])
+    for (const m of read('src', ...f.split('/')).matchAll(/log(?:\.log)?\((`[^`]*`|[^)]*)\)/g))
+      assert.ok(!/\.text|\.key\b|\bkey\)|shownKey|\{key\}|body/.test(m[1]!), `${f}: ${m[1]}`)
 })

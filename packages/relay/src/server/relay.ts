@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypt
 import { generateCode, normalizeCode, parseAppearance, parseCatName, type EventName } from '@stray/protocol'
 import type { ErrorCode, FriendAction, FriendRow, Push, Reply, RequestStatus } from '@stray/protocol'
 import { parseMessage } from '@stray/protocol'
+import { ChatDesk } from './chat.js'
 import type { RelayConfig } from './config.js'
 import { Lockout, TokenBucket, WindowCounter } from './limits.js'
 import type { Logger } from './log.js'
@@ -32,6 +33,7 @@ interface Counters {
   shoos: number
   mess: number
   friendRequests: number
+  chats: number
   newIdentities: number
   logins: number
   rateLimited: number
@@ -54,6 +56,7 @@ export class Relay {
     shoos: 0,
     mess: 0,
     friendRequests: 0,
+    chats: 0,
     newIdentities: 0,
     logins: 0,
     rateLimited: 0,
@@ -67,6 +70,7 @@ export class Relay {
   private buckets = new Map<string, TokenBucket>()
   private overs = new Map<string, number>()
   private visits: VisitTracker
+  private chat: ChatDesk
   private visitRate: WindowCounter
   private lookupByUid: Lockout
   private lookupByIp: Lockout
@@ -82,6 +86,7 @@ export class Relay {
     this.store = store
     const c = cfg.clock
     this.visits = new VisitTracker(cfg)
+    this.chat = new ChatDesk(store, c, (a, b) => this.areFriends(a, b))
     this.visitRate = new WindowCounter(60_000, c)
     this.lookupByUid = new Lockout(cfg.lookupsPerMin, 60_000, cfg.lookupLockMs, c)
     this.lookupByIp = new Lockout(cfg.lookupsPerMin * 3, 60_000, cfg.lookupLockMs, c)
@@ -122,6 +127,7 @@ export class Relay {
   /** Housekeeping, called on a timer. */
   sweep(): void {
     this.visits.sweep()
+    this.chat.purge()
     this.visitRate.prune()
     this.lookupByUid.prune()
     this.lookupByIp.prune()
@@ -190,6 +196,10 @@ export class Relay {
     switch (op) {
       case 'pet.upsert':
         return this.upsertPet(c, id, fr)
+      case 'pet.person':
+        return this.setPerson(c, id, fr)
+      case 'pet.newcode':
+        return this.changeCode(c, id, fr)
       case 'friend.request':
         return this.friendRequest(c, id, fr)
       case 'friend.respond':
@@ -198,6 +208,17 @@ export class Relay {
         return this.friendList(c, id, fr)
       case 'send':
         return this.send(c, id, fr)
+      case 'chat.send':
+        return this.chatSend(c, id, fr)
+      case 'chat.sync':
+        if (!this.strict(fr, [])) return this.fail(c, id, 'bad_args')
+        return this.reply(c, id, { ok: true, ...this.chat.sync(c.uid) })
+      case 'chat.ack':
+        return this.chatAck(c, id, fr)
+      case 'chat.set':
+        if (!this.strict(fr, ['on']) || typeof fr.on !== 'boolean') return this.fail(c, id, 'bad_args')
+        this.chat.set(c.uid, fr.on)
+        return this.reply(c, id, { ok: true })
       default:
         return this.fail(c, id, 'unknown_op')
     }
@@ -290,6 +311,62 @@ export class Relay {
     this.reply(c, id, { ok: true, code })
   }
 
+  /** Mirrors stray.set_person_name: null asks, an empty name deletes. */
+  private setPerson(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    if (!this.strict(fr, ['name'])) return this.fail(c, id, 'bad_args')
+    const me = c.uid!
+    const people = this.store.state.people
+    if (fr.name !== null) {
+      if (!this.store.state.pets[me]) return this.fail(c, id, 'no_pet')
+      const name = fr.name === '' ? '' : parseCatName(fr.name)
+      if (name === null) return this.fail(c, id, 'bad_name')
+      if ((people[me] ?? '') !== name) {
+        if (name) people[me] = name
+        else delete people[me]
+        this.store.touch()
+        this.notifyFriendsOf(me)
+      }
+    }
+    this.reply(c, id, { ok: true, name: people[me] ?? null })
+  }
+
+  /** Mirrors stray.change_friend_code: the old code leads nowhere, friends and blocks stay. */
+  private changeCode(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    if (!this.strict(fr, [])) return this.fail(c, id, 'bad_args')
+    const me = c.uid!
+    const pet = this.store.state.pets[me]
+    if (!pet) return this.fail(c, id, 'no_pet')
+    const now = this.cfg.clock()
+    const log = (this.store.state.codeLog[me] ?? []).filter((t) => t > now - 86_400_000)
+    if (log.length >= this.cfg.codeChangesPerDay) return this.reply(c, id, { ok: true, status: 'limit' })
+    const old = pet.code
+    let code: string
+    // the old one is still in the index, so it is never drawn again here
+    do code = generateCode(this.cfg.rand)
+    while (this.codeIndex.has(code))
+    this.codeIndex.delete(old)
+    this.codeIndex.set(code, me)
+    pet.code = code
+    this.store.state.codeLog[me] = [...log, now]
+    const told: string[] = []
+    this.store.state.friendships = this.store.state.friendships.filter((f) => {
+      // whoever sent an open request would read the new code in their own list
+      if (f.addressee === me && f.status === 'pending') {
+        told.push(f.requester)
+        return false
+      }
+      if (f.status === 'blocked' && f.blockedBy !== me && (f.requester === me || f.addressee === me))
+        f.blockedCode ??= old
+      return true
+    })
+    this.store.touch()
+    this.store.flush() // a code is handed out: do not lose it
+    this.reply(c, id, { ok: true, status: 'ok', code })
+    this.pushTo(me, { push: 'friends' })
+    for (const uid of told) this.pushTo(uid, { push: 'friends' })
+    this.notifyFriendsOf(me)
+  }
+
   private friendOf(a: string, b: string): Friendship | undefined {
     return this.store.state.friendships.find(
       (f) => (f.requester === a && f.addressee === b) || (f.requester === b && f.addressee === a)
@@ -378,10 +455,12 @@ export class Relay {
     else if (action === 'remove' && f.status === 'accepted') {
       remove()
       this.visits.endBetween(me, other)
+      this.chat.endBetween(me, other)
     } else if (action === 'block' && f.status !== 'blocked') {
       f.status = 'blocked'
       f.blockedBy = me
       this.visits.endBetween(me, other)
+      this.chat.endBetween(me, other)
     } else if (action === 'unblock' && f.status === 'blocked' && f.blockedBy === me) remove()
     else return this.fail(c, id, 'not_allowed')
     this.changed(me, other)
@@ -399,6 +478,11 @@ export class Relay {
       const other = f.requester === me ? f.addressee : f.requester
       const p = this.store.state.pets[other]
       if (!p) continue
+      // for friends, and for whoever is asked: not for somebody who only typed a code
+      const person =
+        f.status === 'accepted' || (f.status === 'pending' && f.addressee === me)
+          ? this.store.state.people[other]
+          : undefined
       rows.push({
         id: f.id,
         kind:
@@ -411,9 +495,10 @@ export class Relay {
                 : 'outgoing',
         uid: other,
         name: p.name,
+        ...(person ? { person } : {}),
         appearance: p.appearance,
         level: p.level,
-        code: p.code,
+        code: (f.status === 'blocked' && f.blockedCode) || p.code,
         // only accepted friends learn who is online
         online: f.status === 'accepted' && this.isOnline(other)
       })
@@ -437,6 +522,26 @@ export class Relay {
     if (!set) return 0
     for (const c of set) c.send(p)
     return set.size
+  }
+
+  private chatSend(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    if (!this.strict(fr, ['to', 'text', 'about'])) return this.fail(c, id, 'bad_args')
+    const r = this.chat.send(c.uid!, fr.to, fr.text, fr.about)
+    this.log.log('chat', { from: short(c.uid), to: short(str(fr.to)), status: r.status })
+    if (r.status === 'sent') {
+      this.counters.chats++
+      this.pushTo(fr.to as string, { push: 'chat' })
+    }
+    // the message id goes under its own name: `id` is the request's
+    this.reply(c, id, { ok: true, status: r.status, ...(r.id !== undefined ? { sentId: r.id } : {}) })
+  }
+
+  private chatAck(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {
+    const ids = fr.ids
+    if (!this.strict(fr, ['ids']) || !Array.isArray(ids) || ids.length > 200 || !ids.every(Number.isSafeInteger))
+      return this.fail(c, id, 'bad_args')
+    this.chat.ack(c.uid!, ids as number[])
+    this.reply(c, id, { ok: true })
   }
 
   private send(c: Conn, id: string | undefined, fr: Record<string, unknown>): void {

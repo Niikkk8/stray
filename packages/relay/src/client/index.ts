@@ -1,7 +1,7 @@
 // Client for the relay wire format (packages/relay/README.md). Depends only on `ws` and on
 // @stray/protocol. The same shape as the app's FriendsTransport idea.
 import WebSocket from 'ws'
-import type { Appearance } from '@stray/protocol'
+import type { Appearance, ChatBox, ChatStatus, SignId } from '@stray/protocol'
 import type { ErrorCode, FriendAction, FriendRow, RequestStatus } from '@stray/protocol'
 import { parseVisitMessage, encodeVisitMessage, type VisitMessage } from '@stray/protocol'
 
@@ -52,6 +52,7 @@ export class RelayClient implements FriendsTransport {
   private pending = new Map<string, { resolve: (r: RawReply) => void; timer: NodeJS.Timeout }>()
   private msgCbs = new Set<(from: string, msg: VisitMessage) => void>()
   private friendCbs = new Set<() => void>()
+  private chatCbs = new Set<() => void>()
   private closeCbs = new Set<() => void>()
   private rawCbs = new Set<(f: unknown) => void>()
 
@@ -121,6 +122,8 @@ export class RelayClient implements FriendsTransport {
       if (msg && typeof f.from === 'string') for (const cb of this.msgCbs) cb(f.from, msg)
     } else if (f.push === 'friends') {
       for (const cb of this.friendCbs) cb()
+    } else if (f.push === 'chat') {
+      for (const cb of this.chatCbs) cb()
     } else if (typeof f.id === 'string') {
       const p = this.pending.get(f.id)
       if (p) {
@@ -167,6 +170,16 @@ export class RelayClient implements FriendsTransport {
   async upsertPet(name: string, appearance: Appearance, level: number): Promise<string> {
     return (await this.req('pet.upsert', { name, appearance, level })).code as string
   }
+  /** Your own name next to the cat's; '' deletes it, null only asks. Answers what is stored. */
+  async setPerson(name: string | null): Promise<string | null> {
+    const r = await this.req('pet.person', { name })
+    return typeof r.name === 'string' ? r.name : null
+  }
+  /** A new friend code; the old one stops working. Null = the limit for today is reached. */
+  async changeCode(): Promise<string | null> {
+    const r = await this.req('pet.newcode')
+    return r.status === 'ok' ? (r.code as string) : null
+  }
   async requestFriend(code: string): Promise<RequestStatus> {
     return (await this.req('friend.request', { code })).status as RequestStatus
   }
@@ -195,6 +208,29 @@ export class RelayClient implements FriendsTransport {
   onFriendsChanged(cb: () => void): () => void {
     this.friendCbs.add(cb)
     return () => this.friendCbs.delete(cb)
+  }
+  async sendChat(
+    toUid: string,
+    text: string,
+    about: SignId | null = null
+  ): Promise<{ status: ChatStatus; id?: number }> {
+    const r = await this.req('chat.send', { to: toUid, text, ...(about ? { about } : {}) })
+    return { status: r.status as ChatStatus, ...(typeof r.sentId === 'number' ? { id: r.sentId } : {}) }
+  }
+  async syncChat(): Promise<ChatBox> {
+    const r = await this.req('chat.sync')
+    return { messages: r.messages as ChatBox['messages'], waiting: r.waiting as number[] }
+  }
+  async ackChat(ids: number[]): Promise<void> {
+    await this.req('chat.ack', { ids })
+  }
+  async setChat(on: boolean): Promise<void> {
+    await this.req('chat.set', { on })
+  }
+  /** A message waits: fetch it with syncChat. */
+  onChat(cb: () => void): () => void {
+    this.chatCbs.add(cb)
+    return () => this.chatCbs.delete(cb)
   }
   onClose(cb: () => void): () => void {
     this.closeCbs.add(cb)

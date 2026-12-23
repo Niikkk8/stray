@@ -75,6 +75,7 @@ const me: Me = {
   userId: '00000000-0000-4000-8000-000000000000',
   code: 'biscuit-comet-23',
   name: 'Biscuit',
+  person: '',
   appearance: { coat: 'lilac', pattern: 'tabby', eyes: 'green', accessory: 'scarf' }
 }
 
@@ -98,7 +99,8 @@ test('backoff doubles to a cap with jitter', () => {
 })
 
 test('nothing listening: the transport says reconnecting with a reason, then stops cleanly', async () => {
-  const dead = await freePort()
+  // a port nothing uses; one that was just free can be taken by a test file running next to this one
+  const dead = 1
   const t = new RelayTransport({
     address: `127.0.0.1:${dead}`,
     identity: null,
@@ -107,10 +109,13 @@ test('nothing listening: the transport says reconnecting with a reason, then sto
     rnd: () => 0.5,
     log: () => undefined
   })
-  await t.connect(me)
-  assert.equal(t.status.state, 'reconnecting')
-  assert.match((t.status as Extract<RelayStatus, { state: 'reconnecting' }>).reason, /refused/)
-  await t.disconnect()
+  try {
+    await t.connect(me)
+    assert.equal(t.status.state, 'reconnecting')
+    assert.match((t.status as Extract<RelayStatus, { state: 'reconnecting' }>).reason, /refused/)
+  } finally {
+    await t.disconnect() // or its retries keep the test run alive for good
+  }
   assert.equal(t.status.state, 'idle')
 })
 
@@ -141,6 +146,11 @@ test(
       consent: () => ({ doNotDisturb: false, blocked: new Set(), noVisits: new Set() }),
       flags: () => ({ paused: false, hidden: false }),
       world: (c) => world.push(c),
+      tell: () => undefined,
+      nameOf: (c) => c,
+      tagOf: (_, cat) => cat,
+      canWrite: () => true,
+      onWrite: () => undefined,
       notify: () => undefined,
       log: () => undefined,
       onLoot: () => undefined,

@@ -65,6 +65,7 @@ function harness(opts: Partial<SimOptions> = {}, flags = { paused: false, hidden
     userId: '11111111-2222-4333-8444-555555555555',
     code: 'biscuit-comet-23',
     name: 'Biscuit',
+    person: '',
     appearance: fakeFriend('biscuit-comet-23').appearance
   }
   h.session = new FriendsSession({
@@ -78,6 +79,11 @@ function harness(opts: Partial<SimOptions> = {}, flags = { paused: false, hidden
     world: (cmd) => {
       h.world = applyCommand(h.world, cmd, env)
     },
+    tell: (n) => h.notes.push(n),
+    nameOf: (c) => c,
+    tagOf: (_, cat) => cat,
+    canWrite: () => true,
+    onWrite: () => undefined,
     notify: (n) => h.notes.push(n),
     log: (l) => h.logs.push(l),
     onLoot: (i) => h.loot.push(i),
@@ -207,11 +213,12 @@ test('the internet transport without its project settings says so and sends noth
     url: '',
     publishableKey: '',
     storage: { getItem: () => null, setItem: () => undefined, removeItem: () => undefined },
+    keys: { get: () => null, set: () => undefined },
     clock: new FakeClock(),
     rnd: seeded(1),
     log: (l) => logs.push(l)
   })
-  await t.connect({ userId: '', code: '', name: '', appearance: fakeFriend('otter-comet-98').appearance })
+  await t.connect({ userId: '', code: '', name: '', person: '', appearance: fakeFriend('otter-comet-98').appearance })
   assert.equal(t.status.state, 'reconnecting')
   t.sendVisit('otter-comet-98', { type: 'shoo', visitId: 'a' })
   assert.equal(t.isOnline('otter-comet-98'), false)

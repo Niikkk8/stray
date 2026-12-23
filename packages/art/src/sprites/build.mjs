@@ -8,6 +8,7 @@ import { sticker, SPRITE_STICKER } from '../engine/sticker.mjs'
 import { place } from './place.mjs'
 import { RAMPS, declaredPalette, parse } from './palette.mjs'
 import { LEDGE, DESK, TASKBAR, WINDOW } from '../scene/scene.mjs'
+import { HOUSE } from '../scene/house.mjs'
 import { ITEMS } from '../items/items.mjs'
 import { EFFECTS, PAW } from '../effects/effects.mjs'
 import {
@@ -30,7 +31,8 @@ const GROUPS = {
   carried: 'Carried in mouth (16 px)',
   effects: 'Effects',
   ui: 'UI',
-  scene: 'Scene kit'
+  scene: 'Scene kit',
+  house: 'The house of the friends list'
 }
 
 const INK_N = [...hexToRgb(RAMPS.n[0]), 255]
@@ -197,6 +199,7 @@ export function buildSprites() {
     const n = nineSlice(body, 4, 4)
     add('scene-window-body', 'scene', n.img, { nineSlice: n.slice, note: 'hangs under the title bar' })
   }
+  for (const [name, img] of Object.entries(HOUSE)) add(`house-${name}`, 'house', img)
   return out
 }
 

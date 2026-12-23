@@ -1,8 +1,10 @@
 // Release checks and notes.
 //   npm run release:check [-- v0.1.0]   versions, changelog entry and tag format must agree
 //   node scripts/release.mjs notes 0.1.0   prints that version's changelog section
+//   node scripts/release.mjs feed 0.1.0 <release folder>   latest.yml must describe that installer, and the app must look here
 // With no tag argument the check uses GITHUB_REF_NAME when it is set, else it checks the files only.
-import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -44,6 +46,32 @@ export function checkRelease({ versions, changelog, tag }) {
   return problems
 }
 
+/**
+ * What the updater of an installed app will read. latest.yml: the version, file name and SHA-512 of the
+ * installer. app-update.yml, inside the app: where to look. A mistake in either cannot be fixed by an update.
+ */
+export function checkFeed({ latest, appUpdate, version, sha512, hasBlockmap }) {
+  const problems = []
+  const value = (text, key) => new RegExp(`^[ -]*${key}: *'?([^'\\r\\n]+)'?\\s*$`, 'm').exec(text)?.[1]
+  const file = `Stray-Setup-${version}.exe`
+  if (value(latest, 'version') !== version)
+    problems.push(`latest.yml is for ${value(latest, 'version')}, not ${version}`)
+  for (const key of ['url', 'path'])
+    if (value(latest, key) !== file) problems.push(`latest.yml has ${key} ${value(latest, key)}, expected ${file}`)
+  for (const m of latest.matchAll(/sha512: *(\S+)/g))
+    if (m[1] !== sha512) problems.push('latest.yml has another SHA-512 than the installer')
+  if (!latest.includes('sha512:')) problems.push('latest.yml has no SHA-512')
+  if (!hasBlockmap) problems.push(`${file}.blockmap is missing`)
+  for (const [key, want] of [
+    ['provider', 'github'],
+    ['owner', 'Niikkk8'],
+    ['repo', 'stray']
+  ])
+    if (value(appUpdate, key) !== want)
+      problems.push(`app-update.yml has ${key} ${value(appUpdate, key)}, expected ${want}`)
+  return problems
+}
+
 function readVersions() {
   const versions = {}
   for (const f of MANIFESTS) versions[f] = JSON.parse(readFileSync(join(root, f), 'utf8')).version
@@ -63,6 +91,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.exit(1)
     }
     console.log(section)
+  } else if (process.argv[2] === 'feed') {
+    const [version, dir] = [process.argv[3] ?? '', resolve(process.argv[4] ?? '')]
+    const installer = join(dir, `Stray-Setup-${version}.exe`)
+    const problems = checkFeed({
+      latest: readFileSync(join(dir, 'latest.yml'), 'utf8'),
+      appUpdate: readFileSync(join(dir, 'win-unpacked/resources/app-update.yml'), 'utf8'),
+      version,
+      sha512: createHash('sha512').update(readFileSync(installer)).digest('base64'),
+      hasBlockmap: existsSync(`${installer}.blockmap`)
+    })
+    for (const p of problems) console.error(`update feed: ${p}`)
+    if (problems.length) process.exit(1)
+    console.log(`update feed: ok (${version})`)
   } else {
     const tag = process.argv[2] ?? process.env.GITHUB_REF_NAME
     const problems = checkRelease({

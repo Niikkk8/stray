@@ -30,7 +30,7 @@ src/
   items/         items.mjs, text grids for the stolen items
   effects/       effects.mjs
   ui/            ui.mjs
-  scene/         scene.mjs
+  scene/         scene.mjs, house.mjs (the friends list, painted with rectangles instead of grids)
   sprites/       palette.mjs (ramps and grid parser), place.mjs, build.mjs
   build.mjs      builds everything
   preview.mjs    contact sheet and HTML preview
@@ -69,12 +69,12 @@ Animations: idle 6 frames, walk 8, carry 8, shoo 3, swipe 4, stare 2, sleep 3, p
 `dist/fx/manifest.json` lists every other sprite as `{ name, group, file, file3x, width, height }`
 plus optional `nineSlice` `[top, right, bottom, left]`, `hotspot`, `tile`, `standY`, `frame`/`frames`.
 Groups are `items` (32 px stickers, plus two mug steam frames), `carried` (16 px, drawn in the mouth),
-`effects`, `ui` and `scene`. `animations` names the multi-frame effects (`paw`, `dust`, `sparkle`, `mug-steam`).
+`effects`, `ui`, `scene` and `house`. `animations` names the multi-frame effects (`paw`, `dust`, `sparkle`, `mug-steam`).
 Every sprite also has an `@3x` file, a nearest-neighbour copy of the 1x file.
 
 ## Adding a coat, an accessory or an item
 
-After the art change, update the roster in the first test (and the item list in the sprite test for an item). Add the id to `packages/protocol/src/whitelists.ts` and to the matching list in `packages/protocol/supabase/migrations/001_friends.sql` so the app and the relay accept it. For a coat or an accessory also add a label in `COAT_NAMES` or `ACC_NAMES` in `packages/app/src/renderer/customise.ts`. `npm test` at the repository root fails if the lists and the drawn sprites disagree.
+After the art change, update the roster in the first test (and the item list in the sprite test for an item). Add the id to `packages/protocol/src/whitelists.ts` and to the matching list in `packages/protocol/supabase/migrations/001_friends.sql` so the app and the relay accept it. For a coat or an accessory also add a label in `COAT_NAMES` or `ACC_NAMES` in `packages/app/src/renderer/customise.ts`. A coat also needs its tones in `COAT_TONES` in `packages/app/src/renderer/head.ts`, for the switches. `npm test` at the repository root fails if the lists and the drawn sprites disagree.
 
 **Add a coat.** Append to `COATS` in `src/cat/palette.mjs`:
 

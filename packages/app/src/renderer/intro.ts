@@ -4,7 +4,8 @@ import type { Settings } from '../settings/schema'
 import type { IntroState } from '../shared'
 import { introApi as api } from './bridge'
 import { mountCustomise, type Customise } from './customise'
-import { addFriendMessage } from './messages'
+import { normalizeRecoveryKey } from '@stray/protocol'
+import { addFriendMessage, restoreMessage } from './messages'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
 const STEPS = 3
@@ -24,8 +25,7 @@ async function save(patch: Partial<Settings>): Promise<void> {
 function show(n: number): void {
   step = Math.min(STEPS, Math.max(1, n))
   for (let i = 1; i <= STEPS; i++) $(`step${i}`).hidden = i !== step
-  // the live cat goes through every step with you: one stage, moved to the step on show
-  if (customise) $(['heroSlot', 'customiseRoot', 'heroSlot3'][step - 1]!).prepend(customise.stage)
+  document.body.dataset.step = String(step)
   $('stepLabel').textContent = `Step ${step} of ${STEPS}`
   $('back').hidden = step === 1
   $('next').textContent = step === STEPS ? 'Done' : 'Next'
@@ -94,6 +94,8 @@ async function main(): Promise<void> {
   $('appName').textContent = `Welcome to ${st.appName}`
   document.title = `Welcome to ${st.appName}`
   customise = await mountCustomise($('customiseRoot'), { settings: () => s, save })
+  // the live cat stays on its ledge through every step
+  $('scene').append(customise.stage)
 
   showCode()
   copy('copy', () => st.code, 'Copy code', 'Code copied. Send it to a friend.')
@@ -110,6 +112,20 @@ async function main(): Promise<void> {
   $('addForm').addEventListener('submit', (e) => {
     e.preventDefault()
     void addTyped()
+  })
+
+  $('keyForm').addEventListener('submit', async (e) => {
+    e.preventDefault()
+    const key = normalizeRecoveryKey($<HTMLInputElement>('keyInput').value)
+    $('keyMsg').textContent = key ? 'Looking for your cat...' : restoreMessage('bad')
+    if (!key) return
+    const r = await api.restore(key).catch(() => 'offline' as const)
+    $('keyMsg').textContent = restoreMessage(r)
+    if (r !== 'ok') return
+    st = await api.get()
+    s = st.settings
+    showCode()
+    customise?.render()
   })
 
   $('back').addEventListener('click', () => show(step - 1))

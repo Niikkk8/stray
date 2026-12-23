@@ -13,9 +13,10 @@ export const RAMPS = {
   w: ['#2e1a14', '#5c3322', '#8f5433', '#c2834f', '#e8b679'], // wood brown
   t: ['#3b1812', '#7d321f', '#bb5430', '#e57f45', '#ffb57a'], // terracotta orange
   p: ['#3d1433', '#7a2458', '#c43f78', '#f2709b', '#ffbfd2'], // pink
-  y: ['#4a3a0c', '#8f7414', '#d6b31e', '#f7e04a', '#fffbb8'] // lemon yellow
+  y: ['#4a3a0c', '#8f7414', '#d6b31e', '#f7e04a', '#fffbb8'], // lemon yellow
+  q: ['#173834', '#2f615c', '#4f8a82', '#7db5ac', '#c4e6df'] // teal, the wall of the settings window
 }
-const INK = '#1c1424'
+export const INK = '#1c1424'
 export const WHITE = '#ffffff'
 
 // Every colour a sprite may contain, as [r, g, b, a]: the ramps, ink, white and the drop shadow.

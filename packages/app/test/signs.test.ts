@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { SIGNS, REPLIES, parseVisitMessage, type ReplyId } from '@stray/protocol'
+import { SIGNS, REPLIES, parseVisitMessage, type ReplyId, type SignId } from '@stray/protocol'
 import {
   applyCommand,
   initialWorld,
@@ -41,7 +41,7 @@ function run(w: WorldState, ms: number, first: Partial<WorldInput> = {}) {
 }
 
 test('a sign walks in, waits, and one tap answers it and sends the courier home', () => {
-  let w = applyCommand(initialWorld(env), { type: 'signArrive', id: 's1', sign: 'break', look: LOOK }, env)
+  let w = applyCommand(initialWorld(env), { type: 'signArrive', id: 's1', sign: 'break', look: LOOK, write: true }, env)
   w = run(w, 20_000).w
   assert.equal(w.courier?.phase, 'hold')
   const answered = run(w, 50, { clickSign: { owner: 'courier', key: 'yes' } })
@@ -50,7 +50,7 @@ test('a sign walks in, waits, and one tap answers it and sends the courier home'
 })
 
 test('an ignored sign leaves by itself', () => {
-  const w = applyCommand(initialWorld(env), { type: 'signArrive', id: 's1', sign: 'gg', look: LOOK }, env)
+  const w = applyCommand(initialWorld(env), { type: 'signArrive', id: 's1', sign: 'gg', look: LOOK, write: true }, env)
   const out = run(w, COURIER_WAIT_MS + 40_000)
   assert.equal(out.w.courier, null)
   assert.deepEqual(out.events, [])
@@ -88,10 +88,12 @@ function session(consent: Partial<Consent> = {}) {
     userId: '11111111-2222-4333-8444-555555555555',
     code: 'biscuit-comet-23',
     name: 'Biscuit',
+    person: '',
     appearance: fakeFriend('biscuit-comet-23').appearance
   }
   const commands: string[] = []
   const replies: ReplyId[] = []
+  const written: [string, SignId][] = []
   const s = new FriendsSession({
     transport: sim,
     clock,
@@ -101,6 +103,11 @@ function session(consent: Partial<Consent> = {}) {
     consent: () => ({ doNotDisturb: false, blocked: new Set(), noVisits: new Set(), ...consent }),
     flags: () => ({ paused: false, hidden: false }),
     world: (cmd) => commands.push(cmd.type),
+    tell: () => undefined,
+    nameOf: (c) => c,
+    tagOf: (_, cat) => cat,
+    canWrite: () => true,
+    onWrite: (c, about) => written.push([c, about]),
     notify: () => undefined,
     log: () => undefined,
     onLoot: () => undefined,
@@ -108,7 +115,7 @@ function session(consent: Partial<Consent> = {}) {
   })
   s.start()
   void sim.connect(me)
-  return { s, sim, clock, commands, replies }
+  return { s, sim, clock, commands, replies, written }
 }
 
 test('signs go to friends only, and only the friend asked can answer', () => {
@@ -130,6 +137,48 @@ test('an incoming sign reaches the screen and its answer goes back; do not distu
   const quiet = session({ doNotDisturb: true })
   quiet.sim.startIncomingSign(FRIEND)
   assert.deepEqual(quiet.commands, [])
+})
+
+test('a sign can be answered in your own words, once, and only if it is on screen', () => {
+  let w = applyCommand(initialWorld(env), { type: 'signArrive', id: 's1', sign: 'lunch', look: LOOK, write: true }, env)
+  assert.ok(w.courier?.card.buttons.some((b) => b.key === 'write'))
+  w = run(w, 20_000).w
+  const r = run(w, 50, { clickSign: { owner: 'courier', key: 'write' } })
+  assert.deepEqual(r.events, [{ type: 'signWrite', id: 's1' }])
+  // no chat on that server, no button
+  const old = applyCommand(
+    initialWorld(env),
+    { type: 'signArrive', id: 's', sign: 'lunch', look: LOOK, write: false },
+    env
+  )
+  assert.ok(!old.courier?.card.buttons.some((b) => b.key === 'write'))
+
+  const h = session()
+  h.sim.injectRaw(FRIEND, 'sign', {
+    visitId: 'a1',
+    sign: 'lunch',
+    name: 'N',
+    appearance: fakeFriend(FRIEND).appearance
+  })
+  h.s.onWorldEvent({ type: 'signWrite', id: 'never-seen' })
+  h.s.onWorldEvent({ type: 'signWrite', id: 'a1' })
+  h.s.onWorldEvent({ type: 'signWrite', id: 'a1' })
+  assert.deepEqual(h.written, [[FRIEND, 'lunch']])
+})
+
+test("a friend's message walks in, a newer one replaces it, and it never pushes a sign away", () => {
+  const note = (text: string) => ({ type: 'noteArrive' as const, id: 'note:x', text, look: LOOK })
+  let w = applyCommand(initialWorld(env), note('one'), env)
+  w = run(w, 20_000).w
+  const x = w.courier!.x
+  w = applyCommand(w, note('two'), env)
+  assert.equal(w.courier?.card.title, 'two')
+  assert.equal(w.courier?.x, x, 'the cat that is here stays here')
+  assert.deepEqual(run(w, 50, { clickSign: { owner: 'courier', key: 'open' } }).events, [
+    { type: 'note', id: 'note:x', action: 'open' }
+  ])
+  const sign = applyCommand(w, { type: 'signArrive', id: 's1', sign: 'gg', look: LOOK, write: true }, env)
+  assert.equal(applyCommand(sign, note('three'), env).courier?.card.kind, 'sign')
 })
 
 test('a sign carries fixed ids only', () => {

@@ -9,6 +9,7 @@ export default tseslint.config(
       '**/dist/**',
       '**/build/**',
       '**/build-test/**',
+      '**/build-live/**',
       '**/release/**',
       '**/captures/**',
       '**/assets/**',

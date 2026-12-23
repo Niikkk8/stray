@@ -1,0 +1,591 @@
+/* Settings, Friends: the house (src/renderer/house.ts). The wall and the street are quiet; the only light is in
+   the windows of friends who are there. One art pixel is 2 CSS px, cats and small things are 1 to 1. */
+:root {
+  --plaster: #f3d9b4;
+  --brick: rgb(168 84 40 / 0.18);
+  --lit: #ffe08a;
+  --lit-low: #ffd05e;
+  --dim: #7d8fa3;
+  --name: #1b1426;
+  --street: #e6cfa8;
+  --kerb: #c2a57f;
+  --paper: #fbe8c2;
+  --paper-2: #f8e2b6;
+  --shade: rgb(44 58 104 / 0.5);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --plaster: #33264a;
+    --brick: rgb(12 8 18 / 0.4);
+    --lit: #ffc95c;
+    --lit-low: #f3a944;
+    --dim: #171022;
+    --name: #fbeed5;
+    --street: #1d1729;
+    --kerb: #4b4060;
+    --paper: #7a4a35;
+    --paper-2: #6e4030;
+    --shade: rgb(16 12 34 / 0.6);
+  }
+}
+.settings[data-tab='friends'] main {
+  display: flex;
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
+}
+#friends {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+/* your cat is down in the street */
+[data-tab='friends'] #sitter {
+  display: none;
+}
+#notices {
+  flex: none;
+}
+#notices > * {
+  margin: 0;
+  padding: 12px 24px;
+  background: var(--ground);
+}
+#friends .actor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 96px;
+  height: 96px;
+  pointer-events: none;
+}
+#friends img,
+#friends canvas {
+  flex: none;
+  pointer-events: none;
+}
+#friends button:focus-visible {
+  outline-color: var(--name);
+}
+
+/* ---------- the wall ---------- */
+#house {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  padding: 20px 12px 0 24px;
+  background: var(--plaster);
+}
+#house::-webkit-scrollbar-thumb {
+  border-color: var(--plaster);
+}
+#floors {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0 8px;
+  padding-bottom: 4px;
+}
+#floors::before {
+  content: '';
+  position: absolute;
+  inset: 0 -12px 0 -24px;
+  background: var(--brick);
+  mask: url('../assets/fx/house-bricks.png') 24px 0 / 280px 280px;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+#nobodyHome {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  top: 50%;
+  width: 300px;
+  padding: 12px 16px 14px;
+  background: #fff4dc;
+  color: #1b1426;
+  text-align: center;
+  translate: -50% -50%;
+  box-shadow:
+    0 -2px #1b1426,
+    0 2px #1b1426,
+    -2px 0 #1b1426,
+    2px 0 #1b1426;
+}
+
+/* ---------- a window ---------- */
+.home,
+.home:is(:hover, :active, [aria-expanded='true']) {
+  position: relative;
+  display: block;
+  width: 128px;
+  height: 140px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--name);
+}
+.home .glass {
+  position: absolute;
+  left: 18px;
+  top: 10px;
+  width: 92px;
+  height: 66px;
+  overflow: hidden;
+  background: var(--dim);
+}
+.home.on .glass {
+  background: linear-gradient(var(--lit) 70%, var(--lit-low) 70%);
+}
+.home .frame {
+  position: absolute;
+  left: 8px;
+  top: 0;
+  width: 112px;
+  height: 88px;
+  background: url('../assets/fx/house-frame.png') 0 0 / 112px 88px;
+  image-rendering: pixelated;
+}
+.home .glass img {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+#friends .home .actor {
+  left: -2px;
+  top: -1px;
+  transition: transform 160ms steps(4);
+}
+/* it stands behind the sill and comes up when you reach for it */
+#friends .home.on .actor {
+  top: -8px;
+  transform: translateY(8px);
+}
+#friends .home.two .actor {
+  transform: translate(-22px, 8px);
+}
+#friends .home.two .actor.guest {
+  transform: translate(24px, 8px);
+}
+.home .glass .blind {
+  top: -14px;
+  transition: transform 180ms steps(6);
+}
+.home .glass .zz {
+  left: 34px;
+  top: 22px;
+}
+.home .mail {
+  position: absolute;
+  right: 2px;
+  top: 58px;
+}
+@media (hover: hover) {
+  #friends .home.on:not(.two):hover .actor {
+    transform: none;
+  }
+  .home:hover .blind {
+    transform: translateY(-14px);
+  }
+}
+.home .plate {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 93px;
+  text-align: center;
+}
+.plate > * {
+  display: block;
+  overflow: hidden;
+  font: 20px/20px var(--pixel);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plate > span {
+  line-height: 18px;
+  opacity: 0.72;
+}
+.home:not(.on) .plate b {
+  opacity: 0.85;
+}
+.home.over::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  top: 88px;
+  height: 4px;
+  background: var(--ginger);
+}
+.home:focus-visible {
+  outline-offset: -2px;
+}
+.home.empty {
+  pointer-events: none;
+  opacity: 0.42;
+}
+@media (prefers-color-scheme: dark) {
+  .home:not(.on) :is(.frame, .glass img) {
+    filter: brightness(0.66) saturate(0.8);
+  }
+}
+
+/* ---------- a room ---------- */
+.room {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 156px;
+  overflow: hidden;
+  background: #fff4dc;
+  color: #1b1426;
+  box-shadow:
+    0 0 0 2px #1b1426,
+    0 8px 0 rgb(20 10 30 / 0.22);
+}
+.room .inside {
+  position: absolute;
+  inset: 0 0 48px;
+  background: repeating-linear-gradient(90deg, var(--paper) 0 16px, var(--paper-2) 16px 32px);
+}
+.room.off .inside::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--shade);
+}
+.room .floor {
+  position: absolute;
+  inset: auto 0 28px;
+  height: 22px;
+  background: url('../assets/fx/scene-ledge-mid.png') 0 0 / 32px 22px;
+  image-rendering: pixelated;
+}
+.room .base {
+  position: absolute;
+  inset: auto 0 0;
+  height: 28px;
+  background: #fff4dc;
+}
+.room .stuff {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+}
+.room button:focus-visible {
+  outline-color: #1b1426;
+}
+/* something to pick, never a box */
+.room :is(.prop, .who),
+.room :is(.prop, .who):is(:hover, :active) {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  height: 156px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  color: #1b1426;
+}
+.room .who {
+  flex: 0 0 152px;
+}
+#friends .room .who .actor {
+  left: 28px;
+  top: 20px;
+}
+.room :is(.prop, .who):focus-visible {
+  outline-offset: -4px;
+}
+.room :is(.prop, .who) > span:not(.post) {
+  max-width: 140px;
+  height: 28px;
+  overflow: hidden;
+  font: 20px/26px var(--pixel);
+  text-overflow: ellipsis;
+}
+.prop > :is(img, .post) {
+  margin-bottom: 18px;
+  transition: transform 120ms steps(3);
+}
+.signs .prop > .post {
+  margin-bottom: 46px;
+}
+.prop[data-k='letters'] > img {
+  margin-bottom: 34px;
+}
+.prop[aria-disabled] {
+  opacity: 0.5;
+}
+@media (hover: hover) {
+  .prop:hover > :is(img, .post) {
+    transform: translateY(-6px);
+  }
+}
+.prop:active > :is(img, .post) {
+  transform: translateY(2px);
+  transition-duration: 60ms;
+}
+.post {
+  position: relative;
+  display: block;
+}
+.post canvas {
+  position: absolute;
+  left: 14px;
+  top: 8px;
+  width: 16px;
+  height: 16px;
+}
+.room .signs {
+  display: flex;
+  flex: 1;
+  padding-right: 8px;
+}
+.caption {
+  position: absolute;
+  right: 12px;
+  bottom: 0;
+  width: 384px;
+  overflow: hidden;
+  font: 20px/26px var(--pixel);
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.room .once {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  padding: 24px 16px 0 8px;
+}
+.room .once p {
+  width: 100%;
+  font: 20px/20px var(--pixel);
+}
+/* the chest is open: a sheet of paper over the room, dark writing on light in both themes */
+.room.more {
+  height: 196px;
+}
+.room.more .who {
+  height: 196px;
+}
+#friends .room.more .who .actor {
+  top: 60px;
+}
+.room.more .inside,
+.room.more .floor {
+  right: calc(100% - 152px);
+}
+.room.more {
+  --key: #fffcf4;
+  --key-hover: #ffffff;
+  --key-lip: #d9c49a;
+  --key-down: #ecd9b0;
+  --ink: #1b1426;
+  --text: #1b1426;
+  --text-2: #66544c;
+  --field: #fffdf8;
+  --field-edge: #1b1426;
+  --field-in: #e6d4ae;
+  --bad: #a3262f;
+  --typing: #b8622a;
+}
+.room.more .once {
+  gap: 14px 8px;
+  padding: 16px 12px 0 16px;
+}
+.room.more .nick {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  align-items: center;
+  gap: 4px 10px;
+  width: 100%;
+}
+.room.more .nick p {
+  grid-column: 2;
+  font: inherit;
+  color: var(--text-2);
+}
+.room.more .row {
+  gap: 8px 6px;
+}
+.pop {
+  position: absolute;
+  z-index: 6;
+}
+
+/* ---------- the street ---------- */
+#street {
+  position: relative;
+  z-index: 4;
+  flex: none;
+  background: var(--street);
+  box-shadow: 0 -2px #1b1426;
+}
+#pavement {
+  position: relative;
+  height: 100px;
+  background: linear-gradient(var(--plaster) 92px, #1b1426 92px 94px, var(--kerb) 94px);
+}
+#door,
+#door:is(:hover, :active, :disabled) {
+  position: absolute;
+  left: 24px;
+  top: -12px;
+  width: 80px;
+  height: 104px;
+  margin: 0;
+  padding: 0;
+  background: url('../assets/fx/house-door.png') 0 0 / 80px 104px;
+  box-shadow: none;
+  image-rendering: pixelated;
+}
+#door.open {
+  background-image: url('../assets/fx/house-door-open.png');
+}
+#step {
+  position: absolute;
+  left: 0;
+  top: 4px;
+}
+#ask {
+  position: absolute;
+  left: 206px;
+  top: 16px;
+  width: 270px;
+}
+#ask b {
+  display: block;
+  overflow: hidden;
+  font: 20px/22px var(--pixel);
+  color: var(--name);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#ask .row {
+  margin-top: 8px;
+}
+#me,
+#me:is(:hover, :active) {
+  position: absolute;
+  right: 20px;
+  top: 4px;
+  width: 96px;
+  height: 92px;
+  margin: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  cursor: grab;
+  touch-action: none;
+}
+#me.out {
+  cursor: default;
+}
+#me.out .actor {
+  visibility: hidden;
+}
+#me:focus-visible {
+  outline-offset: 0;
+}
+#friendHint {
+  position: absolute;
+  right: 124px;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 4px;
+  width: 330px;
+  height: 92px;
+  color: var(--name);
+}
+#hintText {
+  max-width: 100%;
+  overflow: hidden;
+  font: 20px/22px var(--pixel);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.actor.held {
+  position: fixed;
+  z-index: 10;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+.dragging,
+.dragging * {
+  cursor: grabbing !important;
+}
+#codes {
+  display: grid;
+  gap: 8px;
+  padding: 6px 22px 12px;
+}
+#codes .row {
+  flex-wrap: nowrap;
+}
+#newCode:focus-visible {
+  outline-offset: -2px;
+}
+#codes .collar {
+  flex: none;
+  min-width: 190px;
+  margin-right: 2px;
+}
+#codes .msg {
+  margin: 0;
+  color: var(--name);
+}
+#addForm label {
+  font: 20px/20px var(--pixel);
+}
+/* what just happened, on a strip of paper over the street */
+#friendMsg {
+  position: absolute;
+  z-index: 5;
+  left: 50%;
+  bottom: calc(100% + 12px);
+  width: max-content;
+  max-width: 540px;
+  margin: 0;
+  padding: 6px 14px 8px;
+  background: #fff4dc;
+  color: #1b1426;
+  font: 20px/20px var(--pixel);
+  pointer-events: none;
+  translate: -50% 0;
+  transition: opacity 160ms;
+  box-shadow:
+    0 -2px #1b1426,
+    0 2px #1b1426,
+    -2px 0 #1b1426,
+    2px 0 #1b1426;
+}
+#friendMsg.old {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  #friends * {
+    transition: none !important;
+  }
+}

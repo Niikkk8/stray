@@ -5,6 +5,8 @@ import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
 const tests = process.argv.includes('--tests')
+// --live: the checks in test/live, which talk to the real project as throwaway anonymous users
+const live = process.argv.includes('--live')
 
 // Friends over the internet need the project URL and the publishable key (both are public by design).
 // They come from the environment or packages/app/.env.local; without them that option says it is not set up.
@@ -37,7 +39,22 @@ if (tests) {
     target: 'node22',
     define,
     sourcemap: 'inline',
-    external: ['electron', '@electron/fuses'],
+    external: ['electron', '@electron/fuses', '@electric-sql/pglite'],
+    logLevel: 'warning'
+  })
+} else if (live) {
+  rmSync('build-live', { recursive: true, force: true })
+  await build({
+    entryPoints: readdirSync('test/live')
+      .filter((f) => f.endsWith('.ts'))
+      .map((f) => join('test/live', f)),
+    outdir: 'build-live',
+    bundle: true,
+    platform: 'node',
+    format: 'cjs',
+    target: 'node22',
+    define,
+    external: ['electron', '@electric-sql/pglite'],
     logLevel: 'warning'
   })
 } else {
@@ -78,6 +95,14 @@ if (tests) {
   })
   await build({
     ...common,
+    entryPoints: ['src/preloadChat.ts'],
+    outfile: 'dist/preloadChat.js',
+    platform: 'node',
+    format: 'cjs',
+    external: ['electron']
+  })
+  await build({
+    ...common,
     entryPoints: ['src/preloadInvite.ts'],
     outfile: 'dist/preloadInvite.js',
     platform: 'node',
@@ -88,6 +113,13 @@ if (tests) {
     ...common,
     entryPoints: ['src/renderer/intro.ts'],
     outfile: 'dist/intro.js',
+    platform: 'browser',
+    format: 'iife'
+  })
+  await build({
+    ...common,
+    entryPoints: ['src/renderer/chat.ts'],
+    outfile: 'dist/chat.js',
     platform: 'browser',
     format: 'iife'
   })

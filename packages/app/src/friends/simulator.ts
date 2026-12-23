@@ -8,15 +8,15 @@ import {
   COATS,
   REPLIES,
   SIGNS,
-  codeLabel,
   encodeVisitMessage,
   hashString,
   itemsForVisit,
   type Appearance,
   type ItemId,
+  type SignId,
   type VisitMessage
 } from '@stray/protocol'
-import type { Clock, FriendsTransport, IncomingHandler, Me } from './transport'
+import type { ChatIn, ChatPort, ChatSent, Clock, FriendsTransport, IncomingHandler, Me } from './transport'
 
 export interface SimOptions {
   rnd: () => number
@@ -41,6 +41,8 @@ const SIM_HOST_ANSWER_MS = 700
 export const SIM_REPLY_MS = 2500
 const SIM_HOST_SHOO_DELAY_MS = 1500
 
+const CAT_NAMES = ['Mochi', 'Pickle', 'Bean', 'Tofu', 'Olive', 'Miso', 'Waffle', 'Sushi']
+
 /** Same code -> same fake friend: id, name and look. */
 export function fakeFriend(code: string): { userId: string; name: string; appearance: Appearance } {
   const h = hashString(code)
@@ -49,7 +51,7 @@ export function fakeFriend(code: string): { userId: string; name: string; appear
   const h3 = hashString(code + '#3')
   const h4 = hashString(code + '#4')
   const userId = `${hex(h, 8)}-${hex(h2, 4)}-4${hex(h2 >>> 4, 3)}-a${hex(h3, 3)}-${hex(h3, 4)}${hex(h4, 8)}`
-  const name = codeLabel(code)
+  const name = CAT_NAMES[h % CAT_NAMES.length]!
   const appearance: Appearance = {
     coat: COATS[h % COATS.length]!,
     pattern: 'tabby',
@@ -72,8 +74,12 @@ interface HostRun {
   shooTimer: unknown | null
 }
 
-export class LocalSimulator implements FriendsTransport {
+export class LocalSimulator implements FriendsTransport, ChatPort {
   readonly kind = 'simulator' as const
+  readonly presenceIsExact = true
+  readonly chatReady = true
+  private chatCbs: ((m: ChatIn[], waiting: ReadonlySet<number>) => void)[] = []
+  private chatN = 0
   private handlers: IncomingHandler[] = []
   private me: Me | null = null
   private guest: GuestRun | null = null
@@ -104,6 +110,21 @@ export class LocalSimulator implements FriendsTransport {
     return () => {
       this.handlers = this.handlers.filter((h) => h !== fn)
     }
+  }
+
+  onChat(fn: (m: ChatIn[], waiting: ReadonlySet<number>) => void): () => void {
+    this.chatCbs.push(fn)
+    return () => {
+      this.chatCbs = this.chatCbs.filter((h) => h !== fn)
+    }
+  }
+  async setChat(_on: boolean): Promise<void> {}
+  async sendChat(_code: string, _text: string, _about: SignId | null): Promise<ChatSent> {
+    return { status: 'sent', id: ++this.chatN }
+  }
+  /** A fake friend writes. `waiting` = your own messages nobody has picked up. */
+  startIncomingChat(code: string, text: string, waiting: number[] = [], about: SignId | null = null): void {
+    for (const cb of this.chatCbs) cb([{ id: ++this.chatN, code, text, about, at: this.clock.now() }], new Set(waiting))
   }
 
   /** Deliver a raw broadcast to you, as if it came from a friend. Also used to test junk input. */
@@ -224,3 +245,13 @@ export class LocalSimulator implements FriendsTransport {
 
 /** A pretend friend that is always there in the simulator, so the loop can be tried with no codes. */
 export const DEMO_FRIEND = 'noodle-pickle-47'
+
+/** The friends list of a screenshot run. */
+export const DEMO_ROWS = (
+  [
+    [DEMO_FRIEND, 'friend', true, 'Niket'],
+    ['otter-comet-42', 'friend', true, ''],
+    ['mochi-pebble-12', 'friend', false, ''],
+    ['waffle-comet-31', 'incoming', false, '']
+  ] as const
+).map(([code, kind, online, person], i) => ({ id: i + 1, kind, code, online, person, ...fakeFriend(code) }))

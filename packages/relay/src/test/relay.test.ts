@@ -27,6 +27,44 @@ test('identity: new uid and token, resume with the token, wrong uid refused', as
   }
 })
 
+test("a person's own name: friends and whoever they ask read it, it outlives a restart and a new code", async () => {
+  const tmp = tmpDir()
+  let s = await testServer({ dataDir: tmp.dir })
+  try {
+    const a = await newCat(s.url, 'Alpha'),
+      b = await newCat(s.url, 'Beta')
+    assert.equal(await a.c.setPerson(null), null)
+    assert.equal(await a.c.setPerson('Ann'), 'Ann')
+    await b.c.setPerson('Bea')
+    await a.c.requestFriend(b.code)
+    assert.equal((await b.c.listFriends())[0]!.person, 'Ann')
+    assert.equal((await a.c.listFriends())[0]!.person, undefined)
+    let pushed = 0
+    await b.c.respondFriend((await b.c.listFriends())[0]!.id, 'accept')
+    assert.equal((await a.c.listFriends())[0]!.person, 'Bea')
+    b.c.onFriendsChanged(() => pushed++)
+    await a.c.changeCode()
+    await a.c.setPerson('Anna')
+    assert.ok(await until(() => pushed > 0))
+    assert.equal((await b.c.listFriends())[0]!.person, 'Anna')
+    assert.equal(await a.c.setPerson(''), null)
+    assert.equal((await b.c.listFriends())[0]!.person, undefined)
+    await b.c.respondFriend((await b.c.listFriends())[0]!.id, 'block')
+    await a.c.setPerson('Ann')
+    assert.equal((await b.c.listFriends())[0]!.person, undefined)
+    const id = a.c.identity!
+    await s.stop()
+    s = await testServer({ dataDir: tmp.dir })
+    const again = new RelayClient({ url: s.url, identity: id })
+    await again.connect()
+    assert.equal(await again.setPerson(null), 'Ann')
+    again.close()
+  } finally {
+    await s.stop()
+    tmp.done()
+  }
+})
+
 test('friend flow: request, list, accept, online dot, remove, block', async () => {
   const s = await testServer()
   try {
@@ -104,6 +142,47 @@ test('a full visit crosses the relay between three real clients, and the third h
     assert.equal(await guest.c.send(host.uid, { type: 'visit_end', visitId: 'v1', by: 'guest' }).catch(() => -1), -1)
   } finally {
     await s.stop()
+  }
+})
+
+test('a new friend code survives a restart, and so do its limit and what a blocker sees', async () => {
+  const t = tmpDir()
+  try {
+    let s = await testServer({ dataDir: t.dir })
+    const [a, friend, blocker, asking] = [
+      await newCat(s.url, 'A'),
+      await newCat(s.url, 'Friend'),
+      await newCat(s.url, 'Blocker'),
+      await newCat(s.url, 'Asking')
+    ]
+    await befriend(a, friend)
+    await befriend(a, blocker)
+    await blocker.c.respondFriend((await blocker.c.listFriends())[0]!.id, 'block')
+    await asking.c.requestFriend(a.code)
+    let pushed = 0
+    friend.c.onFriendsChanged(() => pushed++)
+    const now = (await a.c.changeCode())!
+    assert.ok(isValidCode(now) && now !== a.code)
+    assert.ok(await until(() => pushed > 0), 'friends are told at once')
+    assert.equal((await friend.c.listFriends())[0]!.code, now)
+    assert.equal((await blocker.c.listFriends())[0]!.code, a.code)
+    assert.deepEqual(await asking.c.listFriends(), [])
+    assert.equal(await asking.c.requestFriend(a.code), 'not_found')
+    for (const c of [a, friend, blocker, asking]) c.c.close()
+    await s.stop()
+    s = await testServer({ dataDir: t.dir, codeChangesPerDay: 1 })
+    const again = new RelayClient({ url: s.url, identity: a.c.identity! })
+    await again.connect()
+    assert.equal(await again.upsertPet('A', LOOK, 1), now)
+    assert.equal(await again.changeCode(), null)
+    const c = await newCat(s.url, 'C')
+    assert.equal(await c.c.requestFriend(a.code), 'not_found')
+    assert.equal(await c.c.requestFriend(now), 'sent')
+    again.close()
+    c.c.close()
+    await s.stop()
+  } finally {
+    t.done()
   }
 })
 

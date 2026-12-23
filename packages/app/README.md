@@ -38,7 +38,7 @@ Settings and the log live in `%APPDATA%\Stray` (`settings.json`, `log.txt`, rota
 ## Friends over a local relay
 
 1. From the repository root run `npm run start:relay` (listens on `127.0.0.1:8787`).
-2. In the app: Settings, Friends, Friends source: Local relay. The status line says Connected and your friend code appears.
+2. In the app: Settings, Preferences, Friends source: Local relay. The status line says Connected and your friend code appears.
 3. `npm run bots -- --friend-code <your code>` starts three simulated friends. Their requests appear under Settings, Friends; accept them and they visit on their own.
 
 The relay identity is stored in `settings.json` with the token encrypted by Electron `safeStorage`. If the relay forgets it (a new data folder), the status says so; delete `relayIdentity` from the file to start over. The relay speaks plain `ws://`, so keep it on `127.0.0.1` or inside an encrypted tunnel.

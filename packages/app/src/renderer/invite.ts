@@ -1,7 +1,24 @@
 // "Add <code> as a friend?" The only thing an invite link can do is ask this question.
+import { Art, loadManifests } from './art'
 import { inviteApi as api } from './bridge'
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => document.getElementById(id) as T
+
+/** Somebody's cat at the door. You do not know yet what it looks like, so it is only its shape. */
+async function drawStranger(): Promise<void> {
+  const m = await loadManifests()
+  const art = new Art(m.cat, m.fx)
+  const c = $<HTMLCanvasElement>('who')
+  art.onLoad = () => {
+    art.face(c, { coat: 'black', accessory: 'none' }, 'idle')
+    const ctx = c.getContext('2d')!
+    ctx.globalCompositeOperation = 'source-in'
+    ctx.fillStyle = '#1b1426'
+    ctx.fillRect(0, 0, c.width, c.height)
+    ctx.globalCompositeOperation = 'source-over'
+  }
+  art.img(art.catStrip('black', 'idle', 'right'))
+}
 
 async function main(): Promise<void> {
   const st = await api.get()
@@ -35,3 +52,4 @@ async function main(): Promise<void> {
 }
 
 void main()
+void drawStranger()
