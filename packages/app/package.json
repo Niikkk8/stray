@@ -98,7 +98,7 @@
   "dependencies": {
     "@stray/protocol": "0.2.0",
     "@stray/relay": "0.2.0",
-    "@supabase/supabase-js": "2.120.1",
+    "@supabase/supabase-js": "2.121.0",
     "electron-updater": "6.8.11",
     "ws": "8.23.4"
   }
