@@ -45,10 +45,10 @@
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.17.0",
-    "globals": "17.15.0",
+    "globals": "17.15.1",
     "prettier": "3.10.3",
-    "typescript-eslint": "8.76.0",
-    "tar": "8.1.10"
+    "typescript-eslint": "8.77.0",
+    "tar": "8.1.12"
   },
   "overrides": {
     "tar": "$tar",
